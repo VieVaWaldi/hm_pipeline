@@ -119,7 +119,7 @@ FROM project WHERE list_has_any(minority_qid, ['Q7325', 'Q1799968', 'Q48199']);
 - Reference numbers in the staging: 218,421,450 works before trimming, 3,893,065 projects, 494,099 organizations; every count above matches staging.
 
 ## Provenance
-Run of 2026-09-19/20 on Draco (Snakemake `core_v4_base`, then the merge). Fixes made on the way (patches in `fixes/`, log in `FIXES.md`, status in `STATUS.md`):
+Run of 2026-09-19/20 on Draco (Snakemake `core_v4_base`, then the merge). Fixes made on the way (patches in `fixes/`, log in `../../../rmme/FIXES.md`, status in `../../../rmme/STATUS.md`):
 the tmp-file race in `enrichment/side_outputs.py`, the DuckDB memory cap in `open_staging()` (`enrichment/text_sources.py`, `regions.py`,
 `geolocation.py`), and memory settings in `orchestration/rules/pipeline/core_v4/enrichment.smk`. These changes and `merge_single.py` are not
 committed (the user commits). To rebuild the single file after changing a source: `sbatch ... uv run python -m pipelines.core_v4.merge_single` (it refuses to

@@ -108,6 +108,30 @@ class TfidfTopicClassifier(Enricher[str, TopicPrediction]):
         scores[usable] = best_score
         return topic_ids, scores
 
+    def classify_batch_topk(self, items: Iterable[str], k: int = 5) -> List[List[TopicPrediction]]:
+        """Up to k TopicPredictions per input text, best first (fewer than k only when fewer than k
+        topics have nonzero similarity); empty list for texts with no usable content. Same
+        vectorization as classify_batch, just keeping more than the single best match — the
+        similarity matrix goes dense for the top-k pick, fine at the batch sizes this is meant for."""
+        normalised = normalise_texts(items)
+        n = len(normalised)
+        results: List[List[TopicPrediction]] = [[] for _ in range(n)]
+        usable = [i for i, t in enumerate(normalised) if t.strip()]
+        if not usable:
+            return results
+        doc_vectors = self._vectorizer.transform([normalised[i] for i in usable])
+        similarities = np.asarray((doc_vectors @ self._topic_vectors.T).todense())
+        kk = min(k, similarities.shape[1])
+        mapping = np.array([self._topic_id_mapping[i] for i in range(len(self._topic_id_mapping))], dtype=np.int64)
+        for row_pos, doc_idx in enumerate(usable):
+            row = similarities[row_pos]
+            top_idx = np.argpartition(row, -kk)[-kk:]
+            top_idx = top_idx[np.argsort(row[top_idx])[::-1]]
+            results[doc_idx] = [
+                TopicPrediction(topic_id=int(mapping[i]), score=float(row[i])) for i in top_idx if row[i] > 0
+            ]
+        return results
+
     def _classify_one(self, text: str) -> TopicPrediction:
         if not text.strip():
             return TopicPrediction(topic_id=-1, score=0.0)

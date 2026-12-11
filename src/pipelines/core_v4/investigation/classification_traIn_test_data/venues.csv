@@ -1,0 +1,44 @@
+venue_key,venue_name,include,stratum,substream,name_regex,issn,note
+JOCCH,ACM Journal on Computing and Cultural Heritage,true,core_dch,broad_dch,computing and cultural heritage,,flagship DCH journal; 3D / VR / museums / ML
+DAACH,Digital Applications in Archaeology and Cultural Heritage,true,core_dch,3d_documentation,digital applications in archaeology and cultural heritage,,3D / HBIM / archaeology
+VAR,Virtual Archaeology Review,true,core_dch,3d_documentation,^virtual archaeology review$,,3D / VR / documentation
+ARCH_CALC,Archeologia e Calcolatori,true,core_dch,computational_archaeology,^archeologia e calcolatori,,includes Supplementi
+JCAA,Journal of Computer Applications in Archaeology,true,core_dch,computational_archaeology,^journal of computer applications in archaeology$,,ML / remote sensing in archaeology
+CAA_PROC,Computer Applications and Quantitative Methods in Archaeology (CAA) Proceedings,true,core_dch,computational_archaeology,computer applications and quantitative methods in archaeology,,very small in 50M
+INTERNET_ARCH,Internet Archaeology,true,core_dch,archaeological_data,^internet archaeology$,,archaeological data publishing / vocabularies
+SDH,Studies in Digital Heritage,true,core_dch,broad_dch,^studies in digital heritage$,,
+DH_CONGRESS,Digital Heritage International Congress / EUROMED,true,core_dch,broad_dch,digital heritage international congress|^2015 digital heritage$|international conference on digital heri|^digital heritage\. progress in cultural heritage,,IEEE DigitalHeritage + EUROMED; mostly 2018 edition in 50M
+GCH,Eurographics Workshop on Graphics and Cultural Heritage,true,core_dch,3d_documentation,graphics and cultural heritage,,many variants; few abstracts
+IJHDE,International Journal of Heritage in the Digital Era,true,core_dch,broad_dch,heritage in the digital era,,discontinued 2015; 3 works in 50M
+DIPP,Digital Presentation and Preservation of Cultural and Scientific Heritage,true,core_dch,broad_dch,digital presentation and preservation of cultural,,sampled titles are mixed (also off-topic papers)
+DSH,Digital Scholarship in the Humanities (formerly Literary and Linguistic Computing),true,dh_adjacent,text_dh,^digital scholarship in the humanities$|^literary and linguistic computing$,,DH; positives where texts are heritage objects
+DHQ,Digital Humanities Quarterly,true,dh_adjacent,text_dh,digital humanities quarterly,,
+IJDH,International Journal of Digital Humanities,true,dh_adjacent,text_dh,^international journal of digital humanities$,,
+IJHAC,International Journal of Humanities and Arts Computing,true,dh_adjacent,text_dh,humanities and arts computing,,
+JOHD,Journal of Open Humanities Data,true,dh_adjacent,humanities_data,open humanities data,,datasets / data papers
+JDMDH,Journal of Data Mining and Digital Humanities,true,dh_adjacent,text_dh,data mining (&amp;|&|and) digital humanities,,
+DHNB,Digital Humanities in the Nordic and Baltic Countries Publications,true,dh_adjacent,text_dh,digital humanities in the nordic,,includes DHN 2020
+ZFDG,Zeitschrift für digitale Geisteswissenschaften,true,dh_adjacent,text_dh,zeitschrift für digitale geisteswissenschaften,,German-language
+UMANISTICA,Umanistica Digitale,true,dh_adjacent,text_dh,umanistica digitale,,Italian-language
+HUM_NUM,Humanités numériques,true,dh_adjacent,text_dh,^humanités numériques$,,French-language
+FRONTIERS_DH,Frontiers in Digital Humanities,true,dh_adjacent,text_dh,^frontiers in digital humanities$,,
+DIG_STUDIES,Digital Studies / Le champ numérique,true,dh_adjacent,text_dh,^digital studies( ?/ ?le champ numérique)?$,,
+JTEI,Journal of the Text Encoding Initiative,true,dh_adjacent,digital_editions,text encoding initiative,,digital editions / TEI
+NLP4DH,NLP for Digital Humanities (NLP4DH workshops),true,dh_adjacent,text_dh,natural language processing (and language models )?for digital humanities,,
+VIS4DH,IEEE Workshop on Visualization for the Digital Humanities,true,dh_adjacent,text_dh,visualization for the digital humanities,,
+DHASA,Journal of the Digital Humanities Association of Southern Africa,true,dh_adjacent,text_dh,digital humanities association of southern africa,,
+IJDL,International Journal on Digital Libraries,true,digital_libraries_archives,digital_libraries,^international journal on digital libraries$,,general DL; mixed
+JCDL,ACM/IEEE Joint Conference on Digital Libraries,true,digital_libraries_archives,digital_libraries,joint conference on digital libraries|acm conference on digital libraries|acm international conference on digital libraries,,general DL; mixed
+DLFM,Digital Libraries for Musicology (DLfM),true,digital_libraries_archives,music_audio,digital libraries for musicology,,music heritage: covers a sub-stream the core venues miss
+IJDC,International Journal of Digital Curation,true,digital_libraries_archives,digital_preservation,international journal of digital curation,,digital preservation / curation
+HERITAGE_SCI,Heritage Science / npj Heritage Science,true,heritage_science,conservation_science,^heritage science$|^npj heritage science$,,mostly heritage but NOT digital (materials / chemistry); some digital
+JCH,Journal of Cultural Heritage,true,heritage_science,conservation_science,^journal of cultural heritage$,,mostly heritage but NOT digital
+HERITAGE_MDPI,Heritage (MDPI),true,heritage_science,conservation_science,^heritage$,2571-9408,ISSN filter: another journal is also called 'heritage' (2723-0759)
+IJAH,International Journal of Architectural Heritage,true,heritage_science,built_heritage,^international journal of architectural heritage$,,structural engineering of historic buildings; some HBIM
+ISPRS_ARCH,ISPRS International Archives of the Photogrammetry,true,photogrammetry,3d_documentation,international archives of the photogrammetry,,mostly general remote sensing; CIPA heritage papers inside
+ISPRS_ANNALS,ISPRS Annals of the Photogrammetry,true,photogrammetry,3d_documentation,^isprs annals of (the )?photogrammetry,,mostly general remote sensing
+DL_PERSPECTIVES,Digital Library Perspectives,false,digital_libraries_archives,digital_libraries,^digital library perspectives$,,excluded: library management; few heritage papers
+RUSSIAN_DL,Russian Digital Libraries Journal,false,digital_libraries_archives,digital_libraries,^russian digital librar(y|ies) journal$,,excluded: mostly general CS
+DIGRA,DiGRA Digital Library,false,other,game_studies,^digra digital library$,,excluded: game studies; 79 of 584 have abstracts
+REVIEWS_DH,Reviews in Digital Humanities,false,dh_adjacent,text_dh,^reviews in digital humanities$,,excluded: 8 of 265 have abstracts
+DH_CONF_ABSTRACTS,ADHO Digital Humanities conference books of abstracts,false,dh_adjacent,text_dh,^digital humanities 20[0-9]{2}|alliance of digital humanities organizations,,excluded: scattered names; few abstracts

@@ -9,17 +9,25 @@ Default Python version is 3.14 (pinned in `.python-version`; uv downloads it aut
 it's not already on your machine).
 
 ```bash
-# install uv, if you don't already have it
+# Install UV
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# creates .venv/ and installs the project, including src/common, src/sources, src/enrichment, src/pipelines
+# Creates .venv/ and installs the project
 uv sync
 
-# fill in API keys, keep ENV=dev for local work
+# Use this for the VM to install minimal dependencies
+uv sync --frozen --only-group serving
+
+# Fill in API keys; keep ENV=dev for local work
 cp .env.example .env
 ```
 
 ## Orchestration
+
+@ToDo: Only need command for core_v4 and limit plus dry run and DAG img
+(uv run snakemake -s orchestration/Snakefile core_v4 --dag | dot -Tpng > dag.png)
+
+* Only run snakemake from root
 
 ```bash
 # -n -p dry-runs and prints shell commands
@@ -186,5 +194,7 @@ Find more information about the specific sources in the [Source Documentation](s
 * Duck DB (version): Source of truth DB for the core models (since core_v3)
 * OpenSearch: For the webapp, takes denormalized tables from core data model — see [infra/docker-compose.yml](infra/docker-compose.yml). Talk to OpenSearch with http://localhost:9201
 * Postgres: Not really used anymore
+
 ## Serve
 
+...

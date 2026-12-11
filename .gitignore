@@ -18,6 +18,7 @@ core_v2_geolocations.duckdb
 .build
 rmme/
 *.sif
+dag.png
 
 ### Snakemake ignores ###
 

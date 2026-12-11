@@ -1,6 +1,6 @@
 [project]
 name = "hm-pipeline"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.11"
 dependencies = [
     "black",
@@ -54,8 +54,10 @@ packages = ["src/common", "src/sources", "src/enrichment", "src/pipelines", "src
 [tool.uv.sources]
 en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 # The cluster's GPU driver is 530 (CUDA 12.1); PyPI's default torch is built for CUDA 13 and can't use it.
-# torch >= 2.12 fails to create a CUDA context on driver 530 (cudaErrorDevicesUnavailable); 2.10/2.11 verified working.
-torch = { index = "pytorch-cu126" }
+# torch >= 2.12 fails to create a CUDA context on driver 530 (cudaErrorDevicesUnavailable)
+torch = [
+    { index = "pytorch-cu126", marker = "sys_platform == 'linux'" }
+]
 
 [[tool.uv.index]]
 name = "pytorch-cu126"
@@ -66,8 +68,7 @@ explicit = true
 dev = [
     "pytest>=9.1.1",
 ]
-# Light install for the OpenSearch serving step (export loader + tests) on a laptop / the VM, no torch/CUDA:
-#   uv sync --frozen --only-group serving
+# Light install for the OpenSearch serving step (export loader + tests) on the VM with no torch/CUDA
 serving = [
     "duckdb",
     "opensearch-py",

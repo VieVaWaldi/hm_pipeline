@@ -33,6 +33,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import duckdb
 import pyarrow as pa
 
+from common.config.settings import get_settings
 from common.log.logger import setup_logging
 from enrichment.nllb_translator.language_id import DEFAULT_MIN_PROB, LanguageIdentifier, should_translate
 from enrichment.nllb_translator.translator import DEFAULT_BATCH_TOKENS, DEFAULT_BEAM_SIZE, NllbTranslator
@@ -192,7 +193,7 @@ def main(argv: Optional[list] = None) -> None:
     parser.add_argument("--model", default="1.3B", choices=["600M", "1.3B"])
     parser.add_argument("--backend", default="ctranslate2", choices=["ctranslate2", "transformers"])
     parser.add_argument("--quantization", default="float16", help="CTranslate2 weight type of the converted model")
-    parser.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
+    parser.add_argument("--device", default="cpu" if get_settings().env == "dev" else "cuda", choices=["cuda", "cpu"])
     parser.add_argument("--min-prob", type=float, default=DEFAULT_MIN_PROB, help="minimum LID probability to translate")
     parser.add_argument("--max-chars", type=int, default=1500, help="truncate each field to this many characters")
     parser.add_argument("--beam-size", type=int, default=DEFAULT_BEAM_SIZE)

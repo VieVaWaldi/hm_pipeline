@@ -6,9 +6,7 @@ In this document I ll note down decisions for the refactor, that we ll gain from
 
 The refactor currently (meaning this plan may change) will have these steps:
 * [x] Understand and map the codebase
-* [ ] fix/ clean
-  * [ ] Remove top level what can be removed -> local test run
-  * [ ] fixing imports und uv env: locally and on draco?
+* [x] fix/ clean uv sync
 * [ ] make it locally limit runnable
 * after that refactor
   * snakemake clean up refactor as one PR
@@ -33,7 +31,7 @@ The refactor currently (meaning this plan may change) will have these steps:
 * [ ] .config -> leave for now; read & maybe trim later
 * [ ] data/
   * [ ] cache/ -> stores mapbox queries; rename; search for "data/cache/"
-  * [ ] logs/ -> maybe should be its own top level .gitremoved folder?; maybe need to refactor and use plain snakemake for logs idk
+  * [ ] logs/ -> maybe should be its own top level .gitremoved folder?; maybe need to refactor and use plain snakemake for logs idk; LIKE do i even need custom logs, snakemake always has the log i need when a run files, right???
   * [ ] models/ -> tidf and bert (and nllb?) -> maybe move? maybe data is not a good name anymore lol idk; better name as well? eg enrichment_models
   * [x] pile/
     * [x] data/pile/core_v2_geolocation -> check not used, then remove; looks like duplicate to data/pile/core_v2_geolocation/core_v2_geolocations.duckdb 
@@ -48,6 +46,8 @@ The refactor currently (meaning this plan may change) will have these steps:
 
 ## orchestration/
 
+* [ ] SIMPLE -> note down current core_v4, then simplify, thats the new readme and snakefiles
+* [ ] so many errors because wrong import or something
 * [ ] only need core_v4, most of the rest can be removed
 * [ ] .snakemake/ & orchestration/.snakemake -> 2 repos which are run results, remove em and document one definitive place to run snakemake from
 * [ ] README.md -> Too long, simplify
@@ -55,7 +55,8 @@ The refactor currently (meaning this plan may change) will have these steps:
 * [ ] orchestration/envs -> can probably be deleted
 * [ ] rules/ -> puh idk -> investigate and clean later
 * [ ] src/sources/dumps/minorities -> more files than expeceted, check out later and see if can refactor/ streamline
-
+* [ ] can reports be included simpler?
+ 
 ## src/
 
 ### src/sources/
@@ -83,6 +84,7 @@ The refactor currently (meaning this plan may change) will have these steps:
 * [ ] src/enrichment/topic_modelling/classifier.py#normalise_text and probably different examples is stuff that should be in common/sanitizers i feel; NO, it uses _nlp
 * [ ] nllb_translator/ -> is the big one that needs some inspection later
 * [ ] src/enrichment/geolocation/geocoder.py -> might wanna split into multiple files
+* [ ] bug: regions.py/geolocation.py don't guard finish() behind limit is None like the other 5 enrichment stages do. A --limit run will write _SUCCESS for those two anyway
 
 ### src/pipelines/
 
@@ -96,6 +98,21 @@ The refactor currently (meaning this plan may change) will have these steps:
 * [ ] depending on the duckdb sizes we might not need the split and merge, could be unncessary complexity
 * [ ] src/pipelines/core_v4/build_sample_fixture.py is totally overkill and i might just delete it
 * [ ] src/experiments should go to src/pipelines/core_v4/experiments as all these experiments depend on core_v4
+* [ ] for no complexity limit purge src/pipelines/core_v4/transformation.py, function _define_sourcesl, it respects FKs
+
+### heritage_ml
+
+* do training there, make it a proper repo with structure n shit ay. WHERE data generation script, probably also heritage_ml -> script in ml_heritage!
+
+---
+
+## More unsorted notes coming up
+
+* minorities_raw.duckdb (default path is hardcoded to /work/lu72hip/) in src/pipelines/core_v4/merge_single.py -> BAD
+* bug: ( i am too tired to read this, its oa_topics not running ot something), assemble.py only requires oa_topics_raw.duckdb when --entity project (line 420: if entity == "project": — the work-entity assemble runs never check for it at all).
+  * Real fix, for whenever (this one is a Snakefile edit, so flagging rather than just doing it): add DUMP_PATHS["oa_topics"]["path_duck"] to core_v4_assemble_projects's input:
+  * ... list in assemble.smk:44-47, so Snakemake always builds it before assembling projects instead of relying on it already being there. Say the word if you want that done now or just noted.
+* not sure about this: "Real fix, for whenever (this one is a Snakefile edit, so flagging rather than just doing it): add DUMP_PATHS["oa_topics"]["path_duck"] to core_v4_assemble_projects's input: list in assemble.smk:44-47, so Snakemake always builds it before assembling projects instead of relying on it already being there."
 
 ---
 

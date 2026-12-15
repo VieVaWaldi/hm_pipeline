@@ -24,6 +24,11 @@ cp .env.example .env
 
 ## Orchestration
 
+```bash
+# the core_v4 smoke test:
+ENV=dev uv run snakemake -s orchestration/Snakefile core_v4 --config limit=500 --cores 8 -p -n 
+```
+
 @ToDo: Only need command for core_v4 and limit plus dry run and DAG img
 (uv run snakemake -s orchestration/Snakefile core_v4 --dag | dot -Tpng > dag.png)
 
@@ -36,6 +41,8 @@ ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestr
 # Same on a sample of 500 rows per entity (overwrites core_v3's duckdbs)
 ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v3 --config limit=500 # limit is DESTRUCTIVE ! 
 ```
+
+---
 
 ```bash
 # To test the entire pipeline
@@ -58,6 +65,13 @@ ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestr
 
 # to just get reports for all duckdb files, or a specific one with --only <substring>
 uv run python -m common.report.generate_reports
+```
+
+## Enrichment Models
+
+```bash
+# NLLB Translation
+uv run python -m enrichment.nllb_translator.download
 ```
 
 ## The Pipeline Way

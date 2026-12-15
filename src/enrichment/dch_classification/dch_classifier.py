@@ -21,6 +21,7 @@ import torch
 from torch.amp import autocast
 from transformers import BertForSequenceClassification, BertTokenizerFast
 
+from common.config.settings import get_settings
 from enrichment.interface import Enricher
 
 DEFAULT_BATCH_SIZE = 2048  # sequences per GPU forward pass — eager mode (no torch.compile) needs <10GB for FFN intermediate
@@ -54,11 +55,14 @@ class DchClassifier(Enricher[str, float]):
 
     @classmethod
     def load(cls, model_path, **kwargs) -> "DchClassifier":
-        if not torch.cuda.is_available():
-            raise RuntimeError("No CUDA GPU detected. Submit this job to a GPU node.")
-        device = torch.device("cuda")
-        props = torch.cuda.get_device_properties(0)
-        logging.info(f"GPU: {props.name}  VRAM={props.total_memory / 1e9:.1f} GB  CUDA {torch.version.cuda}")
+        if get_settings().env == "dev":
+            device = torch.device("cpu")
+        else:
+            if not torch.cuda.is_available():
+                raise RuntimeError("No CUDA GPU detected. Submit this job to a GPU node.")
+            device = torch.device("cuda")
+            props = torch.cuda.get_device_properties(0)
+            logging.info(f"GPU: {props.name}  VRAM={props.total_memory / 1e9:.1f} GB  CUDA {torch.version.cuda}")
 
         logging.info("Loading tokenizer (bert-base-uncased)...")
         tokenizer = BertTokenizerFast.from_pretrained("bert-base-uncased")
@@ -113,6 +117,9 @@ class DchClassifier(Enricher[str, float]):
         input_ids = encoded["input_ids"].to(self._device, non_blocking=True)
         attention_mask = encoded["attention_mask"].to(self._device, non_blocking=True)
         with torch.no_grad():
-            with autocast("cuda", dtype=self._amp_dtype):
+            if self._device.type == "cuda":
+                with autocast("cuda", dtype=self._amp_dtype):
+                    logits = self._model(input_ids, attention_mask=attention_mask).logits
+            else:
                 logits = self._model(input_ids, attention_mask=attention_mask).logits
             return torch.softmax(logits.float(), dim=1)[:, 1].cpu().numpy()

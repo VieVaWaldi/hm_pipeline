@@ -27,6 +27,7 @@ cp .env.example .env
 ```bash
 # the core_v4 smoke test:
 ENV=dev uv run snakemake -s orchestration/Snakefile core_v4 --config limit=500 --cores 8 -p -n 
+ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4 --config limit=500
 ```
 
 @ToDo: Only need command for core_v4 and limit plus dry run and DAG img

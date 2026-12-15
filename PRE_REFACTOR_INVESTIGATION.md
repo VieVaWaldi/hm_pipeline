@@ -7,9 +7,9 @@ In this document I ll note down decisions for the refactor, that we ll gain from
 The refactor currently (meaning this plan may change) will have these steps:
 * [x] Understand and map the codebase
 * [x] fix/ clean uv sync
-* [ ] make it locally limit runnable
+* [x] make it locally limit runnable
 * after that refactor
-  * snakemake clean up refactor as one PR
+  * [ ] snakemake clean up refactor as one PR
     * can reports be streamlined, simplified?
     * i feel like core_v4 should have its own all rule thats just called in Snakefile
     * Generate actual DAG img with snakemake
@@ -146,7 +146,7 @@ What I'd explicitly protect from refactor churn: assemble.py and its tests, tran
 
 ---
 
-Here is one full example path i went through, which helps tremendoiusly with refactoring core_v4, already gave me good ideas
+Here is one full example path i went through, which helps tremendously with refactoring core_v4, already gave me good ideas
 
 * atomicity and idempotence missing mostly everywhere except at the start i think
 * too many comments and not needed edge cases

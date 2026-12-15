@@ -87,7 +87,7 @@ def load_container_names(con: duckdb.DuckDBPyConnection) -> None:
 def select_candidates(con: duckdb.DuckDBPyConnection, min_works: int, min_abstracts: int) -> None:
     """Temp table `cand`: venues that match a concept, no exclude term, and the size thresholds."""
     concept_list = "list_filter([" + ", ".join(
-        f"CASE WHEN regexp_matches(venue_norm, '{rx}') THEN '{k}' END" for k, rx in INCLUDE.items()
+        f"CASE WHEN regexp_matches(venue_norm, '{rx}') THEN '{concept}' END" for concept, rx in INCLUDE.items()
     ) + "], x -> x IS NOT NULL)"
     con.execute(
         f"""CREATE TEMP TABLE cand AS

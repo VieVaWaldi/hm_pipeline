@@ -41,10 +41,10 @@ Usage:
     uv run python -m pipelines.core_v4.transformation --limit 500           # dev sample (variant limit)
 
 --limit N implies `--variant limit`, which writes ONLY to the `core_v4_limit` paths, so a
-limit run can never overwrite a full run. The sample is FK-respecting: N projects
-(preferring ones whose grantId exists in Cordis), their relations, the works they
-produce, the orgs they touch, plus up to 5*N org-only works so the trim really runs; the
-cap in limit mode is min(work_cap, max(3*N, produced + N)). ROR and Cordis are still joined in full.
+limit run can never overwrite a full run. The sample is a plain independent slice: the
+first N rows of project/work/organization each, plus all locally available relations
+(no FK-chasing). ROR and Cordis are still joined in full. _trim_works then runs exactly
+as in the full run, so a work with no matching relation is still dropped either way.
 
 Prerequisites:
   - OpenAire staging v4 (`python -m sources.dumps.openaire.staging --target v4`)
@@ -73,8 +73,6 @@ from pipelines.core_v3.resources import add_resource_args, apply_duckdb_limits
 DEFAULT_WORK_CAP = 50_000_000
 CORDIS_DB_ENV = "CORE_V4_CORDIS_DB"  # dev only: read this Cordis duckdb instead of the configured full_projects_no_pdfs one
 DEFAULT_LIMIT = 1000  # `--variant limit` without --limit
-LIMIT_CAP_FACTOR = 3  # limit mode: cap = min(work_cap, max(3 * N, produced works + N)) ...
-LIMIT_EXTRA_FACTOR = 5  # ... and up to 5 * N org-only works are added to the sample so the cap binds
 TIER_NAMES = {0: "project-linked", 1: "org-only"}
 
 
@@ -177,68 +175,25 @@ def check_staging_columns(con: duckdb.DuckDBPyConnection, strict: bool, allow_mi
 
 
 # ---------------------------------------------------------------------------
-# Sources: whole OpenAire staging (full) or an FK-respecting sample (limit)
+# Sources: whole OpenAire staging (full), or a plain independent slice (limit)
 # ---------------------------------------------------------------------------
-def _define_sources(con: duckdb.DuckDBPyConnection, limit: Optional[int]) -> Optional[int]:
-    """Defines temp views _src_{organization,project,work,relation} that the seed reads. In limit mode
-    returns the number of works the sample projects produce (None in full mode)."""
+def _define_sources(con: duckdb.DuckDBPyConnection, limit: Optional[int]) -> None:
+    """Defines temp views _src_{organization,project,work,relation} that the seed reads."""
     if not limit:
         for table in ("organization", "project", "work", "relation"):
             con.execute(f"CREATE OR REPLACE TEMP VIEW _src_{table} AS SELECT * FROM openaire.{table}")
-        return None
+        return
 
-    # Projects: prefer ones whose grantId exists in Cordis, then ones that produce works, then by id
-    # (ids are hashes, so id order is a fixed pseudo-random order).
-    con.execute(f"""CREATE OR REPLACE TEMP TABLE _lim_project AS
-            SELECT p.id FROM openaire.project p
-            LEFT JOIN (SELECT DISTINCT id_original FROM cordis.project) c ON c.id_original = p.grantId
-            LEFT JOIN (SELECT DISTINCT source AS id FROM openaire.relation
-                       WHERE sourceType = 'project' AND targetType = 'product') pr ON pr.id = p.id
-            ORDER BY (c.id_original IS NULL), (pr.id IS NULL), p.id
-            LIMIT {limit}""")
-    # Works: everything the sample projects produce, plus org-only works of the orgs they touch.
-    con.execute("""CREATE OR REPLACE TEMP TABLE _lim_produced AS
-           SELECT DISTINCT r.target AS id FROM openaire.relation r
-           WHERE r.sourceType = 'project' AND r.targetType = 'product'
-             AND r.source IN (SELECT id FROM _lim_project)
-             AND r.target IN (SELECT id FROM openaire.work)""")
-    con.execute(f"""CREATE OR REPLACE TEMP TABLE _lim_work AS
-            SELECT id FROM _lim_produced
-            UNION
-            (SELECT DISTINCT r.source AS id FROM openaire.relation r
-             WHERE r.sourceType = 'product' AND r.targetType = 'organization'
-               AND r.target IN (SELECT r2.target FROM openaire.relation r2
-                                WHERE r2.sourceType = 'project' AND r2.targetType = 'organization'
-                                  AND r2.source IN (SELECT id FROM _lim_project))
-               AND r.source NOT IN (SELECT id FROM _lim_produced)
-               AND r.source IN (SELECT id FROM openaire.work)
-             ORDER BY r.source
-             LIMIT {LIMIT_EXTRA_FACTOR * limit})""")
-    con.execute("""CREATE OR REPLACE TEMP TABLE _lim_relation AS
-           SELECT * FROM openaire.relation
-           WHERE source IN (SELECT id FROM _lim_project)
-              OR (sourceType = 'product' AND source IN (SELECT id FROM _lim_work))""")
-    con.execute("""CREATE OR REPLACE TEMP TABLE _lim_org AS
-           SELECT DISTINCT target AS id FROM _lim_relation WHERE targetType = 'organization'""")
-    con.execute("CREATE OR REPLACE TEMP VIEW _src_relation AS SELECT * FROM _lim_relation")
-    con.execute(
-        "CREATE OR REPLACE TEMP VIEW _src_project AS "
-        "SELECT * FROM openaire.project WHERE id IN (SELECT id FROM _lim_project)"
-    )
-    con.execute(
-        "CREATE OR REPLACE TEMP VIEW _src_work AS SELECT * FROM openaire.work WHERE id IN (SELECT id FROM _lim_work)"
-    )
-    con.execute(
-        "CREATE OR REPLACE TEMP VIEW _src_organization AS "
-        "SELECT * FROM openaire.organization WHERE id IN (SELECT id FROM _lim_org)"
-    )
+    # Plain independent slice, no FK-chasing: first N rows of each, plus all locally available relations.
+    for table in ("organization", "project", "work"):
+        con.execute(f"CREATE OR REPLACE TEMP VIEW _src_{table} AS SELECT * FROM openaire.{table} LIMIT {limit}")
+    con.execute("CREATE OR REPLACE TEMP VIEW _src_relation AS SELECT * FROM openaire.relation")
     logging.info(
-        f"LIMIT sample: {_one(con, 'SELECT count(*) FROM _lim_project'):,} projects, "
-        f"{_one(con, 'SELECT count(*) FROM _lim_work'):,} candidate works "
-        f"({_one(con, 'SELECT count(*) FROM _lim_produced'):,} produced by the projects), "
-        f"{_one(con, 'SELECT count(*) FROM _lim_org'):,} orgs, {_one(con, 'SELECT count(*) FROM _lim_relation'):,} relations"
+        f"LIMIT sample: {_one(con, 'SELECT count(*) FROM _src_project'):,} projects, "
+        f"{_one(con, 'SELECT count(*) FROM _src_work'):,} works, "
+        f"{_one(con, 'SELECT count(*) FROM _src_organization'):,} orgs, "
+        f"{_one(con, 'SELECT count(*) FROM _src_relation'):,} relations (unbounded)"
     )
-    return _one(con, "SELECT count(*) FROM _lim_produced")
 
 
 # ---------------------------------------------------------------------------
@@ -721,11 +676,8 @@ def build(
     try:
         logging.info("--- Seeding core tables from OpenAire staging ---")
         t = datetime.now()
-        produced = _define_sources(con, limit)
+        _define_sources(con, limit)
         work_cap = paths.work_cap
-        if limit:
-            # keeps all works the sample projects produce plus ~N org-only ones, so the cap really binds
-            work_cap = min(work_cap, max(LIMIT_CAP_FACTOR * limit, produced + limit))
         result["work_cap"] = work_cap
         logging.info(f"work cap: {work_cap:,}")
         result["seed"] = _seed(con, work_cap)
@@ -800,8 +752,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         type=int,
         default=None,
         metavar="N",
-        help="dev sample: N projects, their relations, produced works, touched orgs, plus org-only works "
-        f"(cap = min(work_cap, max({LIMIT_CAP_FACTOR}*N, produced works + N))). Implies --variant limit; ROR/Cordis are still joined in full.",
+        help="dev sample: first N rows each of project/work/organization, plus all locally available relations. "
+        "Implies --variant limit; ROR/Cordis are still joined in full.",
     )
     parser.add_argument(
         "--core-v2-geo",

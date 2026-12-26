@@ -1,6 +1,7 @@
 rule core_v4_assemble_projects:
     input:
         CORE_V4_PATHS["staging"],
+        rules.load_oa_topics.output,
         _core_v4_all_success("project"),
         _core_v4_all_success("organization"),
     output:

@@ -12,9 +12,7 @@ REPORT_RESOURCES = {
     "small": dict(mem_mb=16000, cpus_per_task=4, runtime=120, slurm_partition="fat"),
     "medium": dict(mem_mb=32000, cpus_per_task=8, runtime=240, slurm_partition="fat"),
     "openaire": dict(mem_mb=128000, cpus_per_task=16, runtime=4320, slurm_partition="fat"),
-    "core_v4": dict(
-        mem_mb=128000, cpus_per_task=16, runtime=CORE_V4_REPORT_RUNTIME, slurm_partition=CORE_V4_PARTITION
-    ),
+    "core_v4": dict(mem_mb=128000, cpus_per_task=16, runtime=240, slurm_partition=CORE_V4_PARTITION),
 }
 
 # Report path under reports/ (without .md): (input, resource preset).

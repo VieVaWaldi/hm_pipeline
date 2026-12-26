@@ -2,8 +2,6 @@
 Main Snakemake DAG for Heritage Monitor Pipeline
 """
 
-import sys
-
 from common.config.api_runner import get_query_settings
 from common.config.dumps import get_dumps_paths
 from common.config.settings import get_settings
@@ -22,8 +20,18 @@ include: "rules/dumps/openaire.smk"
 include: "rules/dumps/ror.smk"
 include: "rules/dumps/minorities.smk"
 include: "rules/dumps/oa_topics.smk"
-include: "rules/pipeline/core_v4/merge.smk"
-include: "rules/pipeline/core_v4/enrichment.smk"
+include: "rules/pipeline/core_v4/common.smk"
+include: "rules/pipeline/core_v4/transformation.smk"
+include: "rules/pipeline/core_v4/enrichment/common.smk"
+include: "rules/pipeline/core_v4/enrichment/nllb.smk"
+include: "rules/pipeline/core_v4/enrichment/topics.smk"
+include: "rules/pipeline/core_v4/enrichment/theme.smk"
+include: "rules/pipeline/core_v4/enrichment/minorities.smk"
+include: "rules/pipeline/core_v4/enrichment/pillars.smk"
+include: "rules/pipeline/core_v4/enrichment/dch.smk"
+include: "rules/pipeline/core_v4/enrichment/regions.smk"
+include: "rules/pipeline/core_v4/enrichment/geolocation.smk"
+include: "rules/pipeline/core_v4/enrichment/success.smk"
 include: "rules/pipeline/core_v4/assemble.smk"
 include: "rules/external/meta_heritage.smk"
 include: "rules/reports.smk"  # last: it looks up the rules above

@@ -1,7 +1,6 @@
 # Heritage Monitor Pipeline
 
 A data pipeline, data model and warehouse for the [Heritage Monitor](https://heritagemonitor.org/).
-Go to [Orchestration Documentation](orchestration/README.md) for more snakemake.
 
 ## Installation
 
@@ -25,35 +24,18 @@ cp .env.example .env
 ## Orchestration
 
 ```bash
-# the core_v4 smoke test:
-ENV=dev uv run snakemake -s orchestration/Snakefile core_v4 --config limit=500 --cores 8 -p -n 
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4 --config limit=500
+# Small test run on a laptop
+ENV=dev uv run snakemake -s orchestration/Snakefile --cores 8 core_v4 --config limit=500 skip=nllb,dch
 ```
 
-@ToDo: Only need command for core_v4 and limit plus dry run and DAG img
-(uv run snakemake -s orchestration/Snakefile core_v4 --dag | dot -Tpng > dag.png)
-
-* Only run snakemake from root
-* `-n -p` dry-runs and prints the shell commands
-
----
+Targets, options and runs on Draco: [orchestration/README.md](orchestration/README.md)
 
 ```bash
-# To test the entire pipeline
-uv run snakemake -n -p -s orchestration/Snakefile core_v4_all
-
-# Run individual dump rules with (load_minorities, load_oa_topics, load_ror_dump, load_openaire_dump)
-uv run snakemake -s orchestration/Snakefile load_ror_dump
-
-# For api runner sources (arxiv, cordis, coreac) — query_id values are in config/api_runner.yaml
+# A single API source (arxiv, cordis, coreac), query ids are in config/api_runner.yaml
 uv run python -m common.api_runner.run_extractor --source cordis --query_id <query_id>
 uv run python -m common.api_runner.run_loader --source cordis --query_id <query_id> --db duck
 
-# For PROD (HPC)
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_raw_extraction # extraction only
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_raw_loading    # load, then per-source reports
-
-# to just get reports for all duckdb files, or a specific one with --only <substring>
+# Reports for all duckdb files, or some with --only <substring>
 uv run python -m common.report.generate_reports
 ```
 
@@ -148,15 +130,7 @@ Even relations is an entity that has samples.
 infra/                              # standalone services the pipeline talks to (not Snakemake jobs)
 └── docker-compose.yml              # OpenSearch (dev)
 
-orchestration/                     # DAG only, no pipeline logic lives here
-├── Snakefile
-├── rules/
-│   ├── extract.smk / load.smk     # sources/ → duckdb bronze tables
-│   ├── merge.smk / analysis.smk   # → silver
-│   ├── enrichment.smk / model.smk # → gold = canon core_v4
-│   └── serve.smk                  # → opensearch
-├── envs/                          # per-rule container/conda refs (docker:// images)
-└── profiles/slurm/                # --sdm apptainer, resources, monthly-poll trigger
+orchestration/                     # Snakemake rules, no pipeline logic, see its README
 
 config/
 └── config.yaml                    # Snakemake-native config; parsed into typed pydantic-settings models in common/

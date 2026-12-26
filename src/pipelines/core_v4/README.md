@@ -34,7 +34,7 @@ core_v4_works_linked.duckdb (tier 0: project-linked works)  →  core_v4_works.d
 ```
 
 Details: `READ_TRANSFORMATION.md`, `READ_ASSEMBLE.md`, `enrichment/README.md`, `src/enrichment/*/README.md`,
-`orchestration/README.md` (core_v4 section).
+`orchestration/README.md`.
 
 **Decisions**
 

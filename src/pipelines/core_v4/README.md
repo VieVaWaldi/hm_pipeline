@@ -85,14 +85,8 @@ participants).
 
 `reports/` is gitignored: these files exist on the machine that ran the report rules.
 
-Staging targets. `python -m sources.dumps.openaire.staging --target {v3,v4}`, default `v3`:
-
-| target | writes | rule | used by |
-|---|---|---|---|
-| v3 (default) | `openaire_staging_2.duckdb` (deleted and rebuilt on every run) | `stage_openaire_dump` | core_v3 |
-| v4 | `openaire_staging_v4.duckdb` | `stage_openaire_dump_v4` (not part of `all`, `ingest_dumps` or `core_v3`; run it by name) | core_v4 |
-
-v4 differs from v3 only by the extra `work.countries` column.
+`python -m sources.dumps.openaire.staging` (rule `stage_openaire_dump_v4`) deletes and rebuilds `openaire_staging_v4.duckdb`.
+core_v3 read the older `openaire_staging_2.duckdb`, which lacks `project.doi` and `work.countries` and is no longer built.
 
 ## 2. Column changelog: OpenAire raw to staging (prod coverage)
 

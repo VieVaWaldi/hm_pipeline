@@ -48,10 +48,10 @@ import duckdb
 from common.config.api_runner import get_query_settings
 from common.config.dumps import get_dumps_paths
 from common.config.pipelines import get_pipeline_paths
+from common.database.duck.resources import add_resource_args, apply_duckdb_limits
 from common.log.logger import setup_logging
 from common.log.timer import log_run_time
 from pipelines.core_v3.enrichment.dch_results import delete_results
-from pipelines.core_v3.resources import add_resource_args, apply_duckdb_limits
 
 
 def _reset_outputs(core_db: Path, final_db: Path) -> None:

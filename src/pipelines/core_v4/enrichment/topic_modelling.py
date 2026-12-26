@@ -36,8 +36,8 @@ import psutil
 import pyarrow as pa
 
 from common.config.dumps import get_dumps_paths
+from common.database.duck.resources import add_resource_args, apply_duckdb_limits
 from common.log.logger import setup_logging
-from pipelines.core_v3.resources import add_resource_args, apply_duckdb_limits
 from pipelines.core_v4.enrichment.cli import add_common_args, resolve
 from pipelines.core_v4.enrichment.fingerprint import staging_stamp
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput

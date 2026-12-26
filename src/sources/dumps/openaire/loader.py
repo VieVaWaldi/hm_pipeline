@@ -235,7 +235,7 @@ if __name__ == "__main__":
         type=int,
         default=200_000,
         help="Total memory available to this job (matches the SLURM resources: "
-        "mem_mb in orchestration/rules/dumps.smk). DuckDB's own memory_limit is "
+        "mem_mb in orchestration/rules/dumps/openaire.smk). DuckDB's own memory_limit is "
         "set to this minus DUCKDB_MEM_HEADROOM_MB.",
     )
     parser.add_argument("--threads", type=int, default=32)

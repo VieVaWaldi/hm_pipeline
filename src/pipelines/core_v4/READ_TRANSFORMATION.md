@@ -33,11 +33,11 @@ python -m pipelines.core_v4.transformation [--variant full|limit] [--staging-db 
 **Required staging columns.** The staging v4 input must have `project.doi` (the DOI fallback of the Cordis project match) and
 `work.countries` (country normalisation). An older staging built before those columns existed would lose both steps
 silently, so in the **full variant with the configured staging** a missing column aborts before anything is touched (the
-previous staging is left alone) with a message that points at the rebuild (`python -m sources.dumps.openaire.staging --target v4`,
+previous staging is left alone) with a message that points at the rebuild (`python -m sources.dumps.openaire.staging`,
 rule `stage_openaire_dump_v4`). `--allow-missing-columns` runs anyway. The limit variant and an explicit `--staging-db` stay
 tolerant (tests, ad-hoc runs) but log a WARNING naming each skipped step.
 
-`--mem-mb` / `--threads` are the shared `core_v3.resources` flags. `--limit N` implies `--variant limit`; `--variant full`
+`--mem-mb` / `--threads` are the shared `common.database.duck.resources` flags. `--limit N` implies `--variant limit`; `--variant full`
 together with `--limit` is rejected. `--variant limit` without `--limit` uses N = 1000.
 
 ## 1. Seed and work trim

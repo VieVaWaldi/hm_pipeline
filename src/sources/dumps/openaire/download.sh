@@ -5,7 +5,7 @@
 #   <marker-file> is the resolved path_raw_marker from config/dumps.yaml,
 #   a sentinel inside path_raw — Snakemake passes it as the rule's `output:`.
 #   Resourcing for the HPC (mem/cpus/runtime) comes from
-#   download_openaire_dump's `resources:` in orchestration/rules/dumps.smk,
+#   download_openaire_dump's `resources:` in orchestration/rules/dumps/openaire.smk,
 #   read by the slurm executor — not from #SBATCH headers here.
 set -uo pipefail
 

@@ -47,7 +47,7 @@ uv run python -m pipelines.core_v4.assemble --entity work --tier 0      # projec
 - Side outputs whose dir has no `_SUCCESS` (nllb also needs `nllb/seen`) stop the run and are listed in the error. `--skip nllb,dch`
   (names: nllb, topics, theme, dch, minorities, pillars, geolocation, regions) builds without them: a skipped output is not read at
   all, even if parts exist, and its columns keep their defaults, so the schema is identical to a full run.
-- Memory: `--mem-mb` follows `pipelines.core_v3.resources` (DuckDB `memory_limit` = mem_mb - 40,000, but never below half of it),
+- Memory: `--mem-mb` follows `common.database.duck.resources` (DuckDB `memory_limit` = mem_mb - 40,000, but never below half of it),
   `--threads`, spill to `<out>.spill` (`--tmp-dir`), `preserve_insertion_order=false`. The work table and its `relation_topic` are
   built in id-hash shards (`--shards`, default 16 for work, 1 for project): the first shard is a CTAS, the others INSERT ... SELECT, and every
   side output is filtered to the shard before it is joined. `relation` is a streaming copy. Nothing large goes through Python.

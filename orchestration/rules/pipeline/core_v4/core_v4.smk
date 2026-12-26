@@ -6,7 +6,7 @@ CORE_V4_ONLY_QUERIES = {"cordis": ["full_projects_no_pdfs"]}
 rule core_v4_raw_extraction:
     # Only downloads. The topics CSV is placed by hand.
     input:
-        _extract_targets(exclude=CORE_V4_EXCLUDE_SOURCES, only_queries=CORE_V4_ONLY_QUERIES),
+        _api_extract_targets(exclude=CORE_V4_EXCLUDE_SOURCES, only_queries=CORE_V4_ONLY_QUERIES),
         rules.download_ror_dump.output,
         rules.download_openaire_dump.output,
         rules.discover_minorities_candidates.output,
@@ -16,7 +16,7 @@ rule core_v4_raw_extraction:
 rule core_v4_raw_loading:
     # Loads every source into duckdb and writes its report.
     input:
-        _report_targets(exclude=CORE_V4_EXCLUDE_SOURCES, only_queries=CORE_V4_ONLY_QUERIES),
+        _api_report_targets(exclude=CORE_V4_EXCLUDE_SOURCES, only_queries=CORE_V4_ONLY_QUERIES),
         f"reports/sources/dumps/{REPORT_NAME_ROR_DUMP}.md",
         f"reports/sources/dumps/{REPORT_NAME_OPENAIRE_DUMP}.md",
         f"reports/sources/dumps/{REPORT_NAME_OPENAIRE_DUMP_STAGING_V4}.md",

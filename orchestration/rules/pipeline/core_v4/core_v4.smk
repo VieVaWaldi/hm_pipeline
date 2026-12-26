@@ -13,9 +13,17 @@ rule core_v4_raw_extraction:
         DUMP_PATHS["oa_topics"]["path_raw"],
 
 
+# The two targets below ask for the data as well as the reports. The reports are in git,
+# so on a fresh clone they exist although nothing has been built yet.
 rule core_v4_raw_loading:
     # Loads every source into duckdb and writes its report.
     input:
+        _api_load_targets(exclude=CORE_V4_EXCLUDE_SOURCES, only_queries=CORE_V4_ONLY_QUERIES),
+        rules.load_ror_dump.output,
+        rules.load_openaire_dump.output,
+        rules.stage_openaire_dump_v4.output,
+        rules.load_minorities.output,
+        rules.load_oa_topics.output,
         _api_report_targets(exclude=CORE_V4_EXCLUDE_SOURCES, only_queries=CORE_V4_ONLY_QUERIES),
         f"reports/sources/dumps/{REPORT_NAME_ROR_DUMP}.md",
         f"reports/sources/dumps/{REPORT_NAME_OPENAIRE_DUMP}.md",
@@ -27,6 +35,10 @@ rule core_v4_raw_loading:
 rule core_v4:
     # Transformation, enrichments and assemble, with their reports.
     input:
+        CORE_V4_PATHS["staging"],
+        CORE_V4_PATHS["projects"],
+        CORE_V4_PATHS["works_linked"],
+        CORE_V4_PATHS["works"],
         expand(
             f"reports/pipelines/{CORE_V4_PIPELINE}/{{name}}{CORE_V4_SUFFIX}.md",
             name=["staging", "projects", "works_linked", "works"],

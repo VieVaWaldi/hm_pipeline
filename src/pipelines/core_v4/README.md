@@ -57,9 +57,9 @@ Details: `READ_TRANSFORMATION.md`, `READ_ASSEMBLE.md`, `enrichment/README.md`, `
 **Run (prod)**
 
 ```bash
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_projects
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_works_linked
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_works
+ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_assemble_projects
+ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_assemble_works_linked
+ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4  # everything, with the reports
 # limit run (separate paths): add --config limit=50 ; dry run: -n ; geolocation: --config geolocation_max_requests=N
 ```
 

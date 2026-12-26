@@ -7,7 +7,7 @@ Only for sources/apis/ — see extract.smk.
 """
 
 
-def _load_targets(exclude=(), only_queries=None):
+def _api_load_targets(exclude=(), only_queries=None):
     """only_queries: optional {source: [query_id, ...]} to restrict a source to
     a subset of its configured queries instead of all of them."""
     settings = get_query_settings()
@@ -21,8 +21,8 @@ def _load_targets(exclude=(), only_queries=None):
     return targets
 
 
-def _report_targets(exclude=(), only_queries=None):
-    """Same selection as _load_targets, as report paths."""
+def _api_report_targets(exclude=(), only_queries=None):
+    """Same selection as _api_load_targets, as report paths."""
     settings = get_query_settings()
     only_queries = only_queries or {}
     targets = []
@@ -36,7 +36,7 @@ def _report_targets(exclude=(), only_queries=None):
 
 rule load_incremental_sources:
     input:
-        _load_targets(),
+        _api_load_targets(),
 
 
 rule load_source:

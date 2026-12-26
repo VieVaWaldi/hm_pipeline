@@ -34,20 +34,13 @@ ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestr
 (uv run snakemake -s orchestration/Snakefile core_v4 --dag | dot -Tpng > dag.png)
 
 * Only run snakemake from root
-
-```bash
-# -n -p dry-runs and prints shell commands
-# Full core_v3 (sources -> merge -> enrichment -> reports), HPC
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v3
-# Same on a sample of 500 rows per entity (overwrites core_v3's duckdbs)
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v3 --config limit=500 # limit is DESTRUCTIVE ! 
-```
+* `-n -p` dry-runs and prints the shell commands
 
 ---
 
 ```bash
 # To test the entire pipeline
-uv run snakemake -n -p -s orchestration/Snakefile all
+uv run snakemake -n -p -s orchestration/Snakefile core_v4_all
 
 # Run individual dump rules with (load_minorities, load_oa_topics, load_ror_dump, load_openaire_dump)
 uv run snakemake -s orchestration/Snakefile load_ror_dump
@@ -56,13 +49,9 @@ uv run snakemake -s orchestration/Snakefile load_ror_dump
 uv run python -m common.api_runner.run_extractor --source cordis --query_id <query_id>
 uv run python -m common.api_runner.run_loader --source cordis --query_id <query_id> --db duck
 
-# For DEV
-uv run snakemake -s orchestration/Snakefile --cores 4 extract_sources_dev  # extraction only
-uv run snakemake -s orchestration/Snakefile --cores 4 sources_dev          # load, then per-source reports
-
 # For PROD (HPC)
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm extract_core_v4_sources # extraction only
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_sources         # load, then per-source reports
+ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_raw_extraction # extraction only
+ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_raw_loading    # load, then per-source reports
 
 # to just get reports for all duckdb files, or a specific one with --only <substring>
 uv run python -m common.report.generate_reports

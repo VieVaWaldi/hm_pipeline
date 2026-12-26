@@ -10,7 +10,7 @@ runner. Dumps and meta_heritage don't checkpoint like this.
 """
 
 
-def _extract_targets(exclude=(), only_queries=None):
+def _api_extract_targets(exclude=(), only_queries=None):
     """only_queries: optional {source: [query_id, ...]} to restrict a source to
     a subset of its configured queries instead of all of them."""
     settings = get_query_settings()
@@ -29,7 +29,7 @@ def _extract_targets(exclude=(), only_queries=None):
 
 rule extract_all_sources:
     input:
-        _extract_targets(),
+        _api_extract_targets(),
 
 
 rule extract_source:

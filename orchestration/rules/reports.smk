@@ -67,9 +67,3 @@ rule report:
         # DuckDB ignores the Slurm memory limit and would be OOM-killed without explicit caps.
         "python -m common.report.generate_reports --only {output} "
         "--mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"
-
-
-rule ingest_dumps:
-    input:
-        f"reports/sources/dumps/{REPORT_NAME_ROR_DUMP}.md",
-        f"reports/sources/dumps/{REPORT_NAME_OPENAIRE_DUMP_STAGING_V4}.md",

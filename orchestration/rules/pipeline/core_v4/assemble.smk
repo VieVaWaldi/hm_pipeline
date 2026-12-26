@@ -1,14 +1,3 @@
-def _core_v4_report(stage):
-    return f"reports/pipelines/{CORE_V4_PIPELINE}/{stage}{CORE_V4_SUFFIX}.md"
-
-
-CORE_V4_PROJECTS_TARGETS = [_core_v4_report("staging"), _core_v4_report("projects")]
-CORE_V4_WORKS_LINKED_TARGETS = [_core_v4_report("staging"), _core_v4_report("works_linked")]
-CORE_V4_WORKS_TARGETS = [*CORE_V4_WORKS_LINKED_TARGETS, _core_v4_report("works")]
-CORE_V4_WORKS_BASE_TARGETS = [_core_v4_report("staging"), _core_v4_report("works_base")]
-CORE_V4_BASE_TARGETS = [*CORE_V4_PROJECTS_TARGETS, _core_v4_report("works_base")]
-
-
 rule core_v4_assemble_projects:
     input:
         CORE_V4_PATHS["staging"],

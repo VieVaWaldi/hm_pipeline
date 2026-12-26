@@ -18,6 +18,7 @@ DUCKDB_MEM_HEADROOM_MB = 40_000
 DEFAULT_MEM_MB = 200_000
 
 
+# ToDo Move away from core_v3, core_v4 must not import from core_v3
 def add_resource_args(parser: argparse.ArgumentParser, default_threads: int) -> None:
     parser.add_argument(
         "--mem-mb",

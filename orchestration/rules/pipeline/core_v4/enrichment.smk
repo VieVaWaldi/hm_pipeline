@@ -393,7 +393,7 @@ rule core_v4_pillars:
 
 
 rule core_v4_dch:
-    # GPU, sized like core_v3's dch_classification (single A100 80GB, batch sized for its VRAM). Resumable per chunk
+    # GPU (single A100 80GB, batch sized for its VRAM). Resumable per chunk
     # of 40,960 rows, so gpu-test's 12 h limit is fine for works too: use more shards instead of the long partition.
     wildcard_constraints:
         unit="project|work-t0|work-t1",

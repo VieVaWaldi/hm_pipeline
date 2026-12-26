@@ -8,6 +8,9 @@ jobs: 20
 latency-wait: 60
 rerun-incomplete: true
 printshellcmds: true
+# Without "code": editing a rule's text must not rebuild the 370 GB OpenAIRE staging.
+# If a rule change does affect the data, use --forcerun <rule>.
+rerun-triggers: [mtime, params, input, software-env]
 
 default-resources:
   slurm_partition: fat

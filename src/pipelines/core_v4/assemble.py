@@ -56,9 +56,9 @@ import duckdb
 import psutil
 
 from common.config.pipelines import get_pipeline_paths
+from common.database.duck.resources import DUCKDB_MEM_HEADROOM_MB, add_resource_args
 from common.log.logger import setup_logging
 from enrichment.topic_modelling.schema import CREATE_TOPIC_SQL
-from pipelines.core_v3.resources import DUCKDB_MEM_HEADROOM_MB, add_resource_args
 from pipelines.core_v4.enrichment import fingerprint
 from pipelines.core_v4.enrichment.cli import resolve
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput

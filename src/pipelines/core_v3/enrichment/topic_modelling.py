@@ -26,12 +26,12 @@ import psutil
 
 from common.config.dumps import get_dumps_paths
 from common.config.pipelines import get_pipeline_paths
+from common.database.duck.resources import add_resource_args, apply_duckdb_limits
 from common.log.logger import setup_logging
 from enrichment.topic_modelling.classifier import TfidfTopicClassifier, TopicPrediction
 from enrichment.topic_modelling.schema import CREATE_RELATION_TOPIC_SQL, CREATE_TOPIC_SQL
 from pipelines.core_v3.enrichment.seed_topics import TFIDF_MODEL_PATH
 from pipelines.core_v3.enrichment.text_sources import Entity, sample_texts, text_batches
-from pipelines.core_v3.resources import add_resource_args, apply_duckdb_limits
 
 BATCH_SIZE = 1024
 

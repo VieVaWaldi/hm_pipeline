@@ -7,7 +7,7 @@
 #   (same pattern as the openaire download). Snakemake tracks the marker
 #   rather than the JSON so a rule edit or a deleted JSON never triggers a
 #   re-download; to skip this download for a dump you already have, just
-#   create the marker (see the note in orchestration/rules/dumps.smk).
+#   create the marker (see the note in orchestration/rules/dumps/ror.smk).
 #   <target-json-path> is path_raw (dev: project-relative; prod: under
 #   hpc_root), checked for after extraction. Bump ZENODO_RECORD/ZIP_FILE
 #   together when a new ROR version is published, and update config/dumps.yaml's

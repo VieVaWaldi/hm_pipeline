@@ -292,3 +292,7 @@ $RECYCLE.BIN/
 
 # End of https://www.toptal.com/developers/gitignore/api/python,macos,windows,visualstudiocode,jupyternotebooks
 tmp_session/
+
+# Local refactor notes
+PRE_REFACTOR_INVESTIGATION.md
+TMP_CORE_v4_OUTLINE.md

@@ -1,4 +1,4 @@
-"""core_v4 assemble + reports: the last stage of each chain.
+"""core_v4 assemble: the last stage of each chain.
 
     core_v4_assemble_projects       staging + every enabled projects-chain _SUCCESS       -> core_v4_projects.duckdb
     core_v4_assemble_works_linked   staging + every tier-0 works _SUCCESS.tier0           -> core_v4_works_linked.duckdb
@@ -11,16 +11,7 @@ subset of the full works file (same columns, rows of tier 1 absent); serve it un
 
 `skip` (--config skip=..., plus whatever cannot run without it, and geolocation while it has no
 budget) is passed as --skip; it is a rule param, so changing it reruns assemble.
-
-Reports: reports/pipelines/core_v4/{staging,projects,works_linked,works}.md, one job per report.
-In a limit run the pipeline is core_v4_limit and the stages carry the config key
-suffix: reports/pipelines/core_v4_limit/{staging,projects,works_linked,works}_limit.md. Their names come from
-common.report.generate_reports (_iter_pipelines: one report per path_duck* key of the
-pipeline, label = key minus "path_duck"), so config/pipelines.yaml must carry the
-path_duck_projects / path_duck_works_linked / path_duck_works keys (and their *_limit twins) for the reports to be generated.
 """
-
-CORE_V4_REPORT_STAGES = [f"{stage}{CORE_V4_SUFFIX}" for stage in ("staging", "projects", "works_linked", "works", "works_base")]
 
 
 def _core_v4_report(stage):
@@ -119,34 +110,3 @@ rule core_v4_assemble_works_base:
     shell:
         "uv run python -m pipelines.core_v4.assemble --entity work --variant {params.variant} --skip {params.skip} "
         "--out {output} --mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"
-
-
-def _core_v4_report_input(wildcards):
-    stage = wildcards.stage.removesuffix(CORE_V4_SUFFIX)
-    return {
-        "staging": rules.core_v4_transformation.output,
-        "projects": rules.core_v4_assemble_projects.output,
-        "works_linked": rules.core_v4_assemble_works_linked.output,
-        "works": rules.core_v4_assemble_works.output,
-        "works_base": rules.core_v4_assemble_works_base.output,
-    }[stage]
-
-
-rule report_core_v4:
-    wildcard_constraints:
-        stage="|".join(CORE_V4_REPORT_STAGES),
-    input:
-        _core_v4_report_input,
-    output:
-        f"reports/pipelines/{CORE_V4_PIPELINE}/{{stage}}.md",
-    log:
-        str(LOGGING_PATH / f"report_core_v4_{{stage}}.log"),
-    resources:
-        # DuckDB ignores the cgroup, so the script caps itself to these.
-        slurm_partition=CORE_V4_PARTITION,
-        mem_mb=128000,
-        cpus_per_task=16,
-        runtime=CORE_V4_REPORT_RUNTIME,
-    shell:
-        "uv run python -m common.report.generate_reports --only {output} "
-        "--mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"

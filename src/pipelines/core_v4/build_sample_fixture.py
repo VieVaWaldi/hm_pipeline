@@ -6,7 +6,7 @@ There is no representative local sample of `openaire_staging_v4.duckdb` (the 100
 one. Output (git-ignored, under data/duckdb/sample/):
 
     openaire_staging_v4_sample.duckdb   tables organization, project, work, relation with EXACTLY the
-                                        staging-v4 schema of src/sources/dumps/openaire/staging.py --target v4
+                                        staging-v4 schema of src/sources/dumps/openaire/staging.py
     sample_truth.duckdb                 what was planted where (minority qids, pillar bitmask, org variants,
                                         DOI-only projects, ...), so a run can be checked against it
 

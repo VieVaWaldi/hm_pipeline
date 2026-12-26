@@ -47,7 +47,7 @@ first N rows of project/work/organization each, plus all locally available relat
 as in the full run, so a work with no matching relation is still dropped either way.
 
 Prerequisites:
-  - OpenAire staging v4 (`python -m sources.dumps.openaire.staging --target v4`)
+  - OpenAire staging v4 (`python -m sources.dumps.openaire.staging`)
   - Close all notebooks/kernels that have the duckdb files open (DuckDB is single-writer).
 """
 
@@ -66,9 +66,9 @@ from common.config.api_runner import get_query_settings
 from common.config.dumps import get_dumps_paths
 from common.config.pipelines import get_pipeline_paths
 from common.countries import register_country_macro
+from common.database.duck.resources import add_resource_args, apply_duckdb_limits
 from common.log.logger import setup_logging
 from common.log.timer import log_run_time
-from pipelines.core_v3.resources import add_resource_args, apply_duckdb_limits
 
 DEFAULT_WORK_CAP = 50_000_000
 CORDIS_DB_ENV = "CORE_V4_CORDIS_DB"  # dev only: read this Cordis duckdb instead of the configured full_projects_no_pdfs one
@@ -166,7 +166,7 @@ def check_staging_columns(con: duckdb.DuckDBPyConnection, strict: bool, allow_mi
     if strict and not allow_missing:
         raise RuntimeError(
             f"the OpenAire staging v4 lacks column(s) that would be silently skipped ({what}). It was built before they were "
-            "added: rebuild it (`python -m sources.dumps.openaire.staging --target v4`, rule stage_openaire_dump_v4), or pass "
+            "added: rebuild it (`python -m sources.dumps.openaire.staging`, rule stage_openaire_dump_v4), or pass "
             "--allow-missing-columns to run without them."
         )
     for t, c in missing:

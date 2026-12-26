@@ -6,8 +6,7 @@ the present. The checkpoint file is used as the rule's output so re-running
 `snakemake` only re-extracts sources whose checkpoint is stale or missing.
 
 Only for sources/apis/ — the sources that use the incremental checkpointed
-runner. Dumps and meta_heritage don't checkpoint like this, see dumps.smk and
-meta_heritage.smk.
+runner. Dumps and meta_heritage don't checkpoint like this.
 """
 
 

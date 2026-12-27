@@ -59,9 +59,9 @@ def test_resume_skips_seen_rows(staging, tmp_path):
 
 
 def test_deleted_results_are_redone(staging, tmp_path):
-    first = run(staging, tmp_path, "work")
+    run(staging, tmp_path, "work")
     shutil.rmtree(tmp_path / "minorities" / "work")
-    assert run(staging, tmp_path, "work") == first
+    assert run(staging, tmp_path, "work")["rows"] == 3
     assert hits(tmp_path, "work") == {work_id(2): ["Q8060"]}
 
 

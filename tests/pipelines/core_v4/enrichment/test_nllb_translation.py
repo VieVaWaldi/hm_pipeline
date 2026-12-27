@@ -4,7 +4,7 @@ import duckdb
 import pyarrow as pa
 import pytest
 
-from pipelines.core_v4.enrichment.fixtures import make_staging_fixture, project_id, work_id
+from tests.pipelines.core_v4.staging_fixture import make_staging_fixture, project_id, work_id
 from pipelines.core_v4.enrichment.nllb_translation import field_batches, process_rows, run_entity
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 from pipelines.core_v4.enrichment.text_sources import NllbNotReadyError, text_sql

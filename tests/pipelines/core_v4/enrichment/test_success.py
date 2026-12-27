@@ -4,7 +4,7 @@ import pytest
 
 from pipelines.core_v4.enrichment import success
 from pipelines.core_v4.enrichment.fingerprint import staging_stamp
-from pipelines.core_v4.enrichment.fixtures import make_staging_fixture, project_id
+from tests.pipelines.core_v4.staging_fixture import make_staging_fixture, project_id
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 
 

@@ -64,6 +64,11 @@ name = "pytorch-cu126"
 url = "https://download.pytorch.org/whl/cu126"
 explicit = true
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "src"]
+addopts = "--import-mode=importlib"  # lets two test files in different folders have the same name
+
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",

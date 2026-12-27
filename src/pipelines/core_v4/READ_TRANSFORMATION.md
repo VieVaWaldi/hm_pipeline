@@ -1,6 +1,6 @@
 # Core_v4 Transformation
 
-Script: `src/pipelines/core_v4/transformation.py`, tests: `src/pipelines/core_v4/test_transformation.py`.
+Script: `src/pipelines/core_v4/transformation.py`, tests: `tests/pipelines/core_v4/test_transformation.py`.
 Numbers marked "Phase 1" come from `investigation/phase1_measurements.py` (see `README.md` sections 3 and 4).
 
 ## General
@@ -195,7 +195,7 @@ ROR and Cordis are joined in full (attached, never copied). The full-run tests c
 
 ## Tests
 
-`ENV=dev uv run python -m pytest src/pipelines/core_v4/test_transformation.py`. They build tiny OpenAire staging, ROR and Cordis
+`ENV=dev uv run pytest tests/pipelines/core_v4/test_transformation.py`. They build tiny OpenAire staging, ROR and Cordis
 duckdb files in a tmp dir. Covered: `link_tier` (values, last column, follows the trim), dangling relations dropped and counted,
 the required-column check (abort in the full variant, `--allow-missing-columns`, warning in the limit variant / with `--staging-db`), tiers, unlinked works dropped, cap ordering, undated last, deterministic tie-break at the cutoff
 date (also with reversed insertion order), future dates nulled, relation cascade, country normalisation, rebuild from scratch, ROR

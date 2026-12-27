@@ -7,7 +7,7 @@ them across all threads (~9x faster in a benchmark on abstract-sized strings).
 
 parse_text.py stays the source of truth for row-by-row callers (API loaders,
 meta_heritage, ...). These macros must produce IDENTICAL output; that is
-enforced by tests/test_duck_macros.py.
+enforced by tests/common/sanitizers/test_duck_macros.py.
 
 Macro          mirrors
 -------------  ------------------------------

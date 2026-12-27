@@ -3,7 +3,7 @@ rule core_v4_nllb:
     #   uv run python -m enrichment.nllb_translator.download
     input:
         CORE_V4_PATHS["staging"],
-        _core_v4_gate("nllb"),
+        _core_v4_works_after_projects,
     output:
         temp(_core_v4_sentinel("nllb")),
     params:
@@ -13,7 +13,7 @@ rule core_v4_nllb:
         gres="gpu:1",  # any GPU with 16 GB, the model needs 10 GB
         cpus_per_task=16,
         mem_mb=128000,  # 64 GB was OOM-killed
-        runtime=lambda wildcards: 240 if wildcards.unit == "work-t0" else 360,
+        runtime=360,
     log:
         _core_v4_log("nllb"),
     shell:

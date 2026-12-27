@@ -3,7 +3,7 @@ rule core_v4_minorities:
         CORE_V4_PATHS["staging"],
         rules.load_minorities.output,
         _core_v4_after_nllb,
-        _core_v4_gate("minorities"),
+        _core_v4_works_after_projects,
     output:
         temp(_core_v4_sentinel("minorities")),
     params:
@@ -11,7 +11,7 @@ rule core_v4_minorities:
         untranslated=CORE_V4_UNTRANSLATED_FLAG,
     resources:
         slurm_partition=CORE_V4_PARTITION,
-        mem_mb=_core_v4_mem_mb(128000),  # 64 GB was OOM-killed on work-t0
+        mem_mb=_core_v4_mem_mb(128000),
         runtime=1440,
         cpus_per_task=16,
     log:

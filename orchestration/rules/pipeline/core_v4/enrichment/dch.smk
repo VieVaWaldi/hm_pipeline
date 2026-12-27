@@ -2,7 +2,7 @@ rule core_v4_dch:
     input:
         CORE_V4_PATHS["staging"],
         _core_v4_after_nllb,
-        _core_v4_gate("dch"),
+        _core_v4_works_after_projects,
     output:
         temp(_core_v4_sentinel("dch")),
     params:

@@ -27,10 +27,10 @@ core_v4_staging.duckdb  (read-only from here on)
         │  nllb → topics → theme; nllb → minorities / pillars / dch; regions; geolocation (last, Mapbox budget)
         ▼
 data/enrichment/core_v4/<name>/<entity>/   (+ _SUCCESS markers carrying a staging fingerprint)
-        │  assemble (--entity project | work [--tier 0])
+        │  assemble (--entity project | work)
         ▼
 core_v4_projects.duckdb (projects, organizations, project–org relations, topics)     ← built first
-core_v4_works_linked.duckdb (tier 0: project-linked works)  →  core_v4_works.duckdb (all 50M works)
+core_v4_works.duckdb (all 50M works)
 ```
 
 Details: `READ_TRANSFORMATION.md`, `READ_ASSEMBLE.md`, `enrichment/README.md`, `src/enrichment/*/README.md`,
@@ -51,14 +51,13 @@ Details: `READ_TRANSFORMATION.md`, `READ_ASSEMBLE.md`, `enrichment/README.md`, `
 | DCH | Chunked streaming reads, results in side files (the BERT model is English-only, hence after NLLB). |
 | Regions | Static country → region table (five European regions plus outside Europe). |
 | Geolocation (Mapbox) | Batch endpoint, only orgs with a real address, cached in `data/cache/mapbox.duckdb` (with a `permanent` flag), free-tier results are stored as `mapbox_temporary` and can be re-fetched permanent later (`--refresh-temporary`). Street-only results accepted when the city (or postcode) matches. Off unless a request budget is given. Est. ~16k requests needed. |
-| Two gold files | Projects file first, then works (tier 0, then all), so project results are usable before the works chain runs. |
+| Two gold files | Projects file first, then works, so project results are usable before the works chain runs. |
 | Idempotence | The artifacts are the enrichments' `_SUCCESS` files and the duckdbs; limit runs use separate paths; assemble refuses side outputs whose fingerprint does not match staging (`--allow-stale`). |
 
 **Run (prod)**
 
 ```bash
 ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_assemble_projects
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4_assemble_works_linked
 ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4  # everything, with the reports
 # limit run (separate paths): add --config limit=50 ; dry run: -n ; geolocation: --config geolocation_max_requests=N
 ```

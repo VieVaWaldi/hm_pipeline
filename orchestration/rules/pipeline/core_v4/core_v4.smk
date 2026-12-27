@@ -37,9 +37,8 @@ rule core_v4:
     input:
         CORE_V4_PATHS["staging"],
         CORE_V4_PATHS["projects"],
-        CORE_V4_PATHS["works_linked"],
         CORE_V4_PATHS["works"],
         expand(
             f"reports/pipelines/{CORE_V4_PIPELINE}/{{name}}{CORE_V4_SUFFIX}.md",
-            name=["staging", "projects", "works_linked", "works"],
+            name=["staging", "projects", "works"],
         ),

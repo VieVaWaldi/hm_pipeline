@@ -2,7 +2,7 @@ rule core_v4_regions:
     input:
         CORE_V4_PATHS["staging"],
     output:
-        temp(_core_v4_sentinel("regions", unit="organization")),
+        temp(_core_v4_sentinel("regions", entity="organization")),
     params:
         variant=CORE_V4_VARIANT,
     resources:
@@ -11,7 +11,7 @@ rule core_v4_regions:
         runtime=120,
         cpus_per_task=4,
     log:
-        _core_v4_log("regions", unit="organization"),
+        _core_v4_log("regions", entity="organization"),
     shell:
         "python -m pipelines.core_v4.enrichment.regions --variant {params.variant} "
         "--shard {wildcards.shard}/{wildcards.n} &> {log} && touch {output}"

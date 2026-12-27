@@ -11,19 +11,19 @@ from pipelines.core_v4.enrichment.text_sources import open_staging
 COMPANIONS = {"nllb": ["nllb/seen"], "minorities": ["minorities/seen"]}
 
 
-def write_success(staging, enrichment_dir, name, entity, tier, shard_count):
+def write_success(staging, enrichment_dir, name, entity, shard_count):
     # The marker must be newer than the last shard sentinel, or Snakemake aborts with a "clock skew" error.
     # /work only stores whole seconds, so wait until the next second has started.
     time.sleep(1.5)
 
     con = open_staging(staging)
     try:
-        stamp = staging_stamp(con, entity, tier)
+        stamp = staging_stamp(con, entity)
     finally:
         con.close()
 
     for output in [name, *COMPANIONS.get(name, [])]:
-        shards = [SideOutput(enrichment_dir, output, entity, Shard(i, shard_count), tier=tier) for i in range(shard_count)]
+        shards = [SideOutput(enrichment_dir, output, entity, Shard(i, shard_count)) for i in range(shard_count)]
         directory = shards[0].dir
         if not directory.is_dir():
             raise FileNotFoundError(f"{directory} does not exist: the {output} shards wrote nothing")
@@ -31,8 +31,8 @@ def write_success(staging, enrichment_dir, name, entity, tier, shard_count):
         if leftovers:
             raise RuntimeError(f"{directory} has torn tmp files {leftovers[:3]}: rerun the shard")
         for i, shard in enumerate(shards):
-            if not any(directory.glob(f"part-{shard.tag}{i:03d}-*.parquet")):
-                print(f"WARNING {directory}: shard {i}/{shard_count} (tier {tier}) wrote no rows", file=sys.stderr)
+            if not any(directory.glob(f"part-{i:03d}-*.parquet")):
+                print(f"WARNING {directory}: shard {i}/{shard_count} wrote no rows", file=sys.stderr)
             shard.finish(stamp)
-        if not shards[0].is_complete(tier):
+        if not shards[0].is_complete():
             raise RuntimeError(f"{directory}: no completion marker after finishing all {shard_count} shards")

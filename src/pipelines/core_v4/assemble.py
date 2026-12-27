@@ -140,12 +140,12 @@ def check_current(
     stale, allowed = [], []
     for name, n, out_entity in _needed_outputs(entity, skip):
         out = SideOutput(enrichment_dir, n, out_entity)
-        done = out.completion()
+        done = out.stamp()
         if out_entity not in expected:
             expected[out_entity] = fingerprint.staging_stamp(con, out_entity, catalog=catalog)
-        if fingerprint.same(done.stamp, expected[out_entity]):
+        if fingerprint.same(done, expected[out_entity]):
             continue
-        detail = f"{out.dir}: computed against {fingerprint.describe(done.stamp)}, staging has {fingerprint.describe(expected[out_entity])}"
+        detail = f"{out.dir}: computed against {fingerprint.describe(done)}, staging has {fingerprint.describe(expected[out_entity])}"
         if name in allow_stale:
             allowed.append(name)
             logging.warning(f"STALE side output used because of --allow-stale {name}: {detail}")

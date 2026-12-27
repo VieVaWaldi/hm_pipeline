@@ -110,15 +110,14 @@ def run_entity(
     workers: int = 4,
     batch_size: int = 5_000,
     review: int = 0,
-    tier: Optional[int] = None,
 ) -> Dict[str, object]:
-    stamp = staging_stamp(con, entity, tier)
-    out = SideOutput(enrichment_dir, "minorities", entity, shard=shard, tier=tier)
-    seen = SideOutput(enrichment_dir, "minorities/seen", entity, shard=shard, schema=SEEN_SCHEMA, tier=tier)
+    stamp = staging_stamp(con, entity)
+    out = SideOutput(enrichment_dir, "minorities", entity, shard=shard)
+    seen = SideOutput(enrichment_dir, "minorities/seen", entity, shard=shard, schema=SEEN_SCHEMA)
     if not dry_run:
         out.begin(reset=reset)
         seen.begin(reset=reset)
-        counts_file = out.dir / f"_keyword_counts-{out.tag}{shard.index}.json"
+        counts_file = out.dir / f"_keyword_counts-{shard.index}.json"
         if reset:
             counts_file.unlink(missing_ok=True)
 
@@ -160,7 +159,6 @@ def run_entity(
             shard=shard,
             exclude_ids_sql=None if dry_run else seen.done_ids_sql(),
             limit=limit,
-            tier=tier,
         )
         for batch in batches:
             ids = batch.column("id").to_pylist()
@@ -182,7 +180,7 @@ def run_entity(
 
     if not dry_run:
         if review:
-            path = out.dir / f"review-{out.tag}{shard.index}.csv"
+            path = out.dir / f"review-{shard.index}.csv"
             with open(path, "w", newline="", encoding="utf-8") as f:
                 w = csv.writer(f)
                 w.writerow(["keyword", "id", "typo", "capitalised_only", "snippet", "correct"])
@@ -240,7 +238,6 @@ def main() -> None:
             workers=args.workers,
             batch_size=args.batch_size,
             review=args.review,
-            tier=cfg.tier,
         )
 
 

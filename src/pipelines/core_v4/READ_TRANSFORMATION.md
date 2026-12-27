@@ -54,8 +54,7 @@ together with `--limit` is rejected. `--variant limit` without `--limit` uses N 
    text enrichments.
 4. `work` = staging `work` joined to `_work_keep` (no sort of the wide table). `publicationDate` is set to NULL for future dates,
    `countries` normalised (`list_sort(list_distinct(norm_cc(...)))`, invalid codes dropped). **`link_tier SMALLINT`** is added as
-   the last column: the tier of `_work_link` (0 = project-linked, 1 = org-only), which is what `--tier 0|1` of the enrichments and
-   `assemble --tier 0` filter on, so the project-linked works can be enriched, assembled and served before the rest.
+   the last column: the tier of `_work_link` (0 = project-linked, 1 = org-only).
 5. `relation` = all project -> organization rows (hasParticipant), plus product-side rows only for kept works. Rows whose project
    or organization endpoint is missing from `project` / `organization` are dropped too (staging v4 has such dangling references:
    a project or organization that is referenced but was never harvested); the log prints how many rows lost the project, the

@@ -15,7 +15,7 @@ rerun-triggers: [mtime, params, input, software-env]
 default-resources:
   slurm_partition: fat
   mem_mb: 64000
-  runtime: 2880   # 2 days in minutes
+  runtime: 2d  # keep the unit: a plain 2880 becomes 48 minutes
   cpus_per_task: 6
 
 # Containers: once pipelines/core_v4 rules exist and declare `container: "docker://..."`,

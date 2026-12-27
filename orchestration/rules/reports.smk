@@ -7,7 +7,6 @@ REPORT_NAME_OPENAIRE_DUMP_STAGING_V4 = f"openaire_dump_staging_v4_{_OPENAIRE_VER
 REPORT_NAME_MINORITIES = "minorities"
 REPORT_NAME_OA_TOPICS = "oa_topics"
 
-# Every preset sets runtime, because the profile default ends up as a 48 min Slurm limit.
 REPORT_RESOURCES = {
     "small": dict(mem_mb=16000, cpus_per_task=4, runtime=120, slurm_partition="fat"),
     "medium": dict(mem_mb=32000, cpus_per_task=8, runtime=240, slurm_partition="fat"),

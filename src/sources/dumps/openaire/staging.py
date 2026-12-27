@@ -2,12 +2,13 @@
 OpenAIRE Staging — Transform openaire_raw.duckdb → openaire_staging_v4.duckdb
 
 Applies per table:
-  - ID hashing (all 4 tables): id → hash(id) as new PK; old id kept as openaireId
+  - ID hashing (organization, project, work): id → hash(id) as new PK; old id kept as openaireId
   - Column sanitization via DuckDB macros (common.sanitizers.duck_macros)
   - Struct unpacking: country → countryCode; countries → list of codes; pids → rorId, wikiId, doi
   - Column drops, renames, row filters
   - frameworkProgrammes extraction from fundings[].fundingStream
   - relation: hash source and target in place
+  - citation: hash citing and cited, keep only rows where both are in work
 """
 
 import argparse
@@ -233,11 +234,36 @@ logging.info(f"relation rows: {count:,}")
 
 
 # -------------------------------------------------------------------------
+# 5. CITATION  (hash citing and cited, both must be in work)
+# -------------------------------------------------------------------------
+logging.info("--- Staging citation ---")
+t = datetime.now()
+
+# Compares the hashed ids, not the strings, to keep the join small in memory.
+con.execute(
+    """
+    CREATE TABLE citation AS
+    SELECT
+        hash(citing)    AS citing,
+        hash(cited)     AS cited
+    FROM raw.citation
+    WHERE hash(citing) IN (SELECT id FROM work)
+      AND hash(cited) IN (SELECT id FROM work)
+"""
+)
+
+log_run_time(t)
+count = con.execute("SELECT COUNT(*) FROM citation").fetchone()[0]
+raw_count = con.execute("SELECT COUNT(*) FROM raw.citation").fetchone()[0]
+logging.info(f"citation rows: {count:,} kept of {raw_count:,} (both ends in work)")
+
+
+# -------------------------------------------------------------------------
 # VERIFY
 # -------------------------------------------------------------------------
 logging.info("--- Final verification ---")
 
-for table in ["organization", "project", "work", "relation"]:
+for table in ["organization", "project", "work", "relation", "citation"]:
     count = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     logging.info(f"  {table}: {count:,} rows")
 

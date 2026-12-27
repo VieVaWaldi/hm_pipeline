@@ -12,7 +12,7 @@ Serve ATTACHes both.
 | file (config key) | tables |
 |---|---|
 | projects (`path_duck_projects`, limit: `path_duck_projects_limit`) | `project`, `organization`, `relation` (rows without a work/product side, i.e. project hasParticipant organization), `topic`, `relation_topic` (type = 'project') |
-| works (`path_duck_works`, limit: `path_duck_works_limit`) | `work`, `relation` (rows where a `product`/`work` is source or target: product hasAuthorInstitution organization, project produces product), `relation_topic` (type = 'work') |
+| works (`path_duck_works`, limit: `path_duck_works_limit`) | `work`, `relation` (rows where a `product`/`work` is source or target: product hasAuthorInstitution organization, project produces product), `citation` (`citing`, `cited`), `relation_topic` (type = 'work') |
 
 `topic` and `organization` exist only in the projects file; the works file refers to them through the attach.
 
@@ -42,7 +42,7 @@ uv run python -m pipelines.core_v4.assemble --entity work --mem-mb 240000 --thre
 - Memory: `--mem-mb` follows `common.database.duck.resources` (DuckDB `memory_limit` = mem_mb - 40,000, but never below half of it),
   `--threads`, spill to `<out>.spill` (`--tmp-dir`), `preserve_insertion_order=false`. The work table and its `relation_topic` are
   built in id-hash shards (`--shards`, default 16 for work, 1 for project): the first shard is a CTAS, the others INSERT ... SELECT, and every
-  side output is filtered to the shard before it is joined. `relation` is a streaming copy. Nothing large goes through Python.
+  side output is filtered to the shard before it is joined. `relation` and `citation` are streaming copies. Nothing large goes through Python.
 - Log: row count of every table, and how many rows each enrichment touched (translated, dch, is_ch, minorities, pillars != 0, theme,
   region, geolocation overlay). The run fails if `project`/`work`/`organization` do not have exactly the staging row count (a
   duplicated side-output key would show up there).

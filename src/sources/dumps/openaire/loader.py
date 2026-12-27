@@ -1,18 +1,20 @@
 """
 OpenAIRE Dump Ingestion - Load into DuckDB
 
-Loads 4 entities in order:
-  1. organization  (~448K rows)
-  2. project       (~3.7M rows)
-  3. work          (~165M rows, from publication/ directory only; loaded as 'work')
-  4. relation      (~2B raw -> filtered by relType + work ID semi-join)
+Loads 5 tables in order:
+  1. organization
+  2. project
+  3. work          (from publication/ only, so no datasets or software)
+  4. relation      (from RELATION_DIRS; rows with a product only if that product is in work)
+  5. citation      (from product_Cites/, only the two ids: citing, cited; unfiltered, so the
+                    ids can also be datasets or software that are not in work)
 
 Target: single openaire.duckdb file.
 
 Pass --limit N to load only the first N files (sorted) per entity directory
 instead of the full dump — a fast local test load. Omit it (or --limit 0) for
 a full production load. With a small --limit, `relation` will likely come out
-near-empty since it depends on `work`/organization/project rows that may not
+near-empty since it depends on `work` rows that may not
 overlap with the small sample — expected, same "Limit Runs" caveat as the
 root README's.
 """
@@ -185,11 +187,29 @@ def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
         logging.info(f"  {row[0]}: {row[1]:,}")
 
     # -------------------------------------------------------------------------
+    # 5. CITATION  (source cites target)
+    # -------------------------------------------------------------------------
+    logging.info("--- Loading citation ---")
+    t = datetime.now()
+
+    con.execute(f"""
+        CREATE OR REPLACE TABLE citation AS
+        SELECT source AS citing, target AS cited
+        FROM read_json({_json_source(source / "product_Cites", limit)},
+            format='newline_delimited', compression='gzip',
+            columns={{'source': 'VARCHAR', 'target': 'VARCHAR'}})
+    """)
+
+    log_run_time(t)
+    count = con.execute("SELECT COUNT(*) FROM citation").fetchone()[0]
+    logging.info(f"citation rows: {count:,}")
+
+    # -------------------------------------------------------------------------
     # VERIFY
     # -------------------------------------------------------------------------
     logging.info("--- Final verification ---")
 
-    for table in ["organization", "project", "work", "relation"]:
+    for table in ["organization", "project", "work", "relation", "citation"]:
         count = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         logging.info(f"  {table}: {count:,} rows")
 

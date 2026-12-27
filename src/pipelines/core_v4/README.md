@@ -30,7 +30,7 @@ data/enrichment/core_v4/<name>/<entity>/   (+ _SUCCESS markers carrying a stagin
         │  assemble (--entity project | work)
         ▼
 core_v4_projects.duckdb (projects, organizations, project–org relations, topics)     ← built first
-core_v4_works.duckdb (all 50M works)
+core_v4_works.duckdb (all 50M works, work–org and project–work relations, citations)
 ```
 
 Details: `READ_TRANSFORMATION.md`, `READ_ASSEMBLE.md`, `enrichment/README.md`, `src/enrichment/*/README.md`,
@@ -63,7 +63,7 @@ ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestr
 ```
 
 Prerequisites on prod: rebuilt `openaire_staging_v4.duckdb` (`stage_openaire_dump_v4`; the transformation aborts if `doi`/`countries`
-are missing), `ror_raw`, the full Cordis DB, `data/pile/core_v2_geolocation/{core_v2_geolocations,core_v2_institution_pic}.duckdb`
+or the `citation` table are missing), `ror_raw`, the full Cordis DB, `data/pile/core_v2_geolocation/{core_v2_geolocations,core_v2_institution_pic}.duckdb`
 (optional), `data/models/nllb` (download on a login node), `data/models/bert_classifier`.
 
 One-off diagnostics (prod, read-only): `investigation/cordis_project_match.py` (why grantId matching fell to 61.2%, what a DOI
@@ -134,13 +134,21 @@ Row filter: title NULL (16,590 rows) or `'unidentified'` (247 rows) removed: 16,
 | sourceType, targetType, relType, provenance, validated | same | 100% | |
 | validationDate | dropped | 942,916 (0%) | |
 
-Only three relation types are loaded (`RELATION_DIRS` in the loader), each stored once:
+Only three relation types are loaded into `relation` (`RELATION_DIRS` in the loader), each stored once:
 
 | sourceType | relType.name | targetType | rows |
 |---|---|---|---|
 | product | hasAuthorInstitution | organization | 282,790,150 |
 | project | produces | product | 8,574,474 |
 | project | hasParticipant | organization | 5,550,746 |
+
+### citation
+
+Work -> work citations (`product_Cites/`) are their own table with two columns, not part of `relation`.
+
+| raw | staging | note |
+|---|---|---|
+| citing, cited | citing, cited | `hash()` to UBIGINT, same hash as `id`; only rows where both ids are in `work` |
 
 ### work: 218,421,450 rows raw and staging
 

@@ -24,9 +24,9 @@ def _insert(con, table, rows):
         con.execute(f"INSERT INTO {table} VALUES ({', '.join('?' * len(row))})", list(row))
 
 
-def make_staging(path, *, orgs=(), projects=(), works=(), relations=()):
+def make_staging(path, *, orgs=(), projects=(), works=(), relations=(), citations=()):
     """orgs: (n, name, country, pics=[]); projects: (n, grantId, doi); works: (n, date|None, has_desc, countries);
-    relations: (source, sourceType, target, targetType, relType name)."""
+    relations: (source, sourceType, target, targetType, relType name); citations: (citing n, cited n)."""
     con = duckdb.connect(str(path))
     con.execute(
         "CREATE TABLE organization (id UBIGINT, openaireId VARCHAR, legalName VARCHAR, countryCode VARCHAR,"
@@ -41,6 +41,7 @@ def make_staging(path, *, orgs=(), projects=(), works=(), relations=()):
         "CREATE TABLE relation (source UBIGINT, sourceType VARCHAR, target UBIGINT, targetType VARCHAR,"
         ' relType STRUCT("name" VARCHAR, "type" VARCHAR), validated BOOLEAN)'
     )
+    con.execute("CREATE TABLE citation (citing UBIGINT, cited UBIGINT)")
     for o in orgs:
         n, name, cc = o[:3]
         pics = o[3] if len(o) > 3 else []
@@ -56,6 +57,7 @@ def make_staging(path, *, orgs=(), projects=(), works=(), relations=()):
         )
     for s, st, t, tt, rel in relations:
         _insert(con, "relation", [(s, st, t, tt, {"name": rel, "type": "x"}, True)])
+    _insert(con, "citation", [(WORK + citing, WORK + cited) for citing, cited in citations])
     con.close()
     return path
 
@@ -281,6 +283,18 @@ def test_relation_cascade(tmp_path):
     assert result["dangling_relations"] == 0
     assert ids(con, "organization") == [ORG + 1, ORG + 2]  # orgs and projects are never trimmed
     assert ids(con, "project") == [PROJ + 1]
+
+
+def test_citation_kept_only_when_both_works_are_kept(tmp_path):
+    staging = dict(
+        orgs=[(1, "Org", "DE")],
+        works=[(1, date(2020, 1, 1), True, None), (2, date(2019, 1, 1), True, None), (3, date(2010, 1, 1), True, None)],
+        relations=[authored(1, 1), authored(2, 1), authored(3, 1)],
+        citations=[(1, 2), (1, 3), (3, 1), (2, 9)],  # w3 is dropped by the cap, w9 does not exist
+    )
+    _, con = run(tmp_path, staging, cap=2)
+    assert works_kept(con) == [1, 2]
+    assert con.execute("SELECT citing, cited FROM citation").fetchall() == [(WORK + 1, WORK + 2)]
 
 
 def test_country_codes_normalised(tmp_path):
@@ -965,6 +979,17 @@ def test_full_run_with_allow_missing_columns_warns_and_skips(tmp_path, monkeypat
     assert "no project.doi: skipping the DOI fallback" in caplog.text
     con = duckdb.connect(str(tmp_path / "full_staging.duckdb"), read_only=True)
     assert con.execute("SELECT count(*) FROM work").fetchone()[0] == 5
+
+
+@pytest.mark.parametrize("args", [[], ["--allow-missing-columns"], ["--limit", "3"]])
+def test_staging_without_citation_always_aborts(tmp_path, monkeypatch, caplog, args):
+    _patch_config(monkeypatch, tmp_path)
+    con = duckdb.connect(str(tmp_path / "staging.duckdb"))
+    con.execute("DROP TABLE citation")
+    con.close()
+    with caplog.at_level("ERROR"), pytest.raises(SystemExit):
+        main(args)
+    assert "no citation table" in caplog.text and "stage_openaire_dump_v4" in caplog.text
 
 
 def test_full_run_with_a_complete_staging_needs_no_flag(tmp_path, monkeypatch):

@@ -4,7 +4,6 @@
 #   skip=nllb,dch               leave these enrichments out
 #   shards=N                    shard count of every enrichment
 #   shards_<name>=N             shard count of one enrichment
-#   shards_<name>_t0=N, _t1=N   the same for one works tier
 #   geolocation_max_requests=N  Mapbox budget, geolocation only runs when N > 0
 #   geolocation_permanent=true  store Mapbox answers permanently (paid)
 
@@ -20,7 +19,6 @@ CORE_V4_PATHS = {
     "staging": _core_v4_config[f"path_duck_staging{CORE_V4_SUFFIX}"],
     "projects": _core_v4_config[f"path_duck_projects{CORE_V4_SUFFIX}"],
     "works": _core_v4_config[f"path_duck_works{CORE_V4_SUFFIX}"],
-    "works_linked": _core_v4_config[f"path_duck_works_linked{CORE_V4_SUFFIX}"],
     "works_base": _core_v4_config[f"path_duck_works_base{CORE_V4_SUFFIX}"],
     "enrichment_dir": _core_v4_config[f"path_enrichment_dir{CORE_V4_SUFFIX}"].rstrip("/"),
 }

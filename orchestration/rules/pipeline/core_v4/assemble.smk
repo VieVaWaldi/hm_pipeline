@@ -8,7 +8,6 @@ rule core_v4_assemble_projects:
         CORE_V4_PATHS["projects"],
     params:
         variant=CORE_V4_VARIANT,
-        skip=CORE_V4_ASSEMBLE_SKIP,
         skip_flag=f"--skip {CORE_V4_ASSEMBLE_SKIP}" if CORE_V4_ASSEMBLE_SKIP else "",
     resources:
         **CORE_V4_BIG_JOB,
@@ -20,36 +19,14 @@ rule core_v4_assemble_projects:
         "--mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"
 
 
-rule core_v4_assemble_works_linked:
-    # Only the works linked to a project, so that they are ready long before the rest is enriched.
-    input:
-        CORE_V4_PATHS["staging"],
-        _core_v4_all_success("work-t0"),
-    output:
-        CORE_V4_PATHS["works_linked"],
-    params:
-        variant=CORE_V4_VARIANT,
-        skip=CORE_V4_ASSEMBLE_SKIP,
-        skip_flag=f"--skip {CORE_V4_ASSEMBLE_SKIP}" if CORE_V4_ASSEMBLE_SKIP else "",
-    resources:
-        **CORE_V4_BIG_JOB,
-        runtime=360,
-    log:
-        str(LOGGING_PATH / f"core_v4_assemble_works_linked{CORE_V4_SUFFIX}.log"),
-    shell:
-        "python -m pipelines.core_v4.assemble --entity work --tier 0 --variant {params.variant} {params.skip_flag} "
-        "--mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"
-
-
 rule core_v4_assemble_works:
     input:
         CORE_V4_PATHS["staging"],
-        _core_v4_all_success("work-t1"),
+        _core_v4_all_success("work"),
     output:
         CORE_V4_PATHS["works"],
     params:
         variant=CORE_V4_VARIANT,
-        skip=CORE_V4_ASSEMBLE_SKIP,
         skip_flag=f"--skip {CORE_V4_ASSEMBLE_SKIP}" if CORE_V4_ASSEMBLE_SKIP else "",
     resources:
         **CORE_V4_BIG_JOB,

@@ -27,7 +27,7 @@ rule core_v4_topics:
         CORE_V4_PATHS["staging"],
         rules.core_v4_topics_model.output,
         _core_v4_after_nllb,
-        _core_v4_gate("topics"),
+        _core_v4_works_after_projects,
     output:
         temp(_core_v4_sentinel("topics")),
     params:

@@ -2,7 +2,7 @@ rule core_v4_pillars:
     input:
         CORE_V4_PATHS["staging"],
         _core_v4_after_nllb,
-        _core_v4_gate("pillars"),
+        _core_v4_works_after_projects,
     output:
         temp(_core_v4_sentinel("pillars")),
     params:
@@ -10,7 +10,7 @@ rule core_v4_pillars:
         untranslated=CORE_V4_UNTRANSLATED_FLAG,
     resources:
         slurm_partition=CORE_V4_PARTITION,
-        mem_mb=_core_v4_mem_mb(96000),  # 32 GB was OOM-killed on work-t0
+        mem_mb=_core_v4_mem_mb(96000),
         runtime=720,
         cpus_per_task=4,
     log:

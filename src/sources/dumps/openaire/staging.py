@@ -1,5 +1,5 @@
 """
-OpenAIRE Staging — Transform openaire_raw.duckdb → openaire_staging_v4.duckdb
+OpenAIRE Staging — Transform openaire_raw.duckdb → openaire_staging.duckdb
 
 Applies per table:
   - ID hashing (organization, project, work): id → hash(id) as new PK; old id kept as openaireId
@@ -184,7 +184,7 @@ def stage_citation(con) -> None:
 def run_staging(mem_mb: int = 200_000, threads: int = 32):
     config = get_dumps_paths()["openaire_dump"]
     raw_db = Path(config["path_duck"])
-    staging_db = Path(config["path_duck_staging_v4"])
+    staging_db = Path(config["path_duck_staging"])
     ensure_path_exists(staging_db)
 
     # Staging is a full rebuild (plain CREATE TABLE), so a leftover file from an

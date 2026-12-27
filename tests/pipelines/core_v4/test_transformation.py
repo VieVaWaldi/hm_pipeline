@@ -1,5 +1,5 @@
 """
-Tests for core_v4 transformation against tiny duckdb fixtures in tmp_path (OpenAire staging v4, ROR,
+Tests for core_v4 transformation against tiny duckdb fixtures in tmp_path (OpenAire staging, ROR,
 Cordis). Never touches real data or the configured paths.
 
     ENV=dev uv run pytest tests/pipelines/core_v4/test_transformation.py
@@ -829,7 +829,7 @@ def _patch_config(monkeypatch, tmp_path):
     monkeypatch.setattr(
         transformation,
         "get_dumps_paths",
-        lambda: {"openaire_dump": {"path_duck_staging_v4": str(staging)}, "ror_dump": {"path_duck": str(ror)}},
+        lambda: {"openaire_dump": {"path_duck_staging": str(staging)}, "ror_dump": {"path_duck": str(ror)}},
     )
     monkeypatch.setattr(
         transformation,
@@ -966,7 +966,7 @@ def test_full_run_aborts_when_the_staging_lacks_doi_or_countries(tmp_path, monke
     with caplog.at_level("ERROR"), pytest.raises(SystemExit) as exc:
         main([])
     assert exc.value.code == 1
-    assert "stage_openaire_dump_v4" in caplog.text and "project.doi" in caplog.text and "work.countries" in caplog.text
+    assert "stage_openaire_dump" in caplog.text and "project.doi" in caplog.text and "work.countries" in caplog.text
     assert "--allow-missing-columns" in caplog.text
     assert previous.read_bytes() == b"last good staging"  # the abort happens before the old output is removed
 
@@ -989,7 +989,7 @@ def test_staging_without_citation_always_aborts(tmp_path, monkeypatch, caplog, a
     con.close()
     with caplog.at_level("ERROR"), pytest.raises(SystemExit):
         main(args)
-    assert "no citation table" in caplog.text and "stage_openaire_dump_v4" in caplog.text
+    assert "no citation table" in caplog.text and "stage_openaire_dump" in caplog.text
 
 
 def test_full_run_with_a_complete_staging_needs_no_flag(tmp_path, monkeypatch):
@@ -1026,6 +1026,6 @@ def test_check_staging_columns_direct(tmp_path):
     _drop_columns(path, ("work", "countries"))
     con.execute(f"ATTACH '{path}' AS openaire (READ_ONLY)")
     assert transformation.check_staging_columns(con, strict=False) == [("work", "countries")]
-    with pytest.raises(RuntimeError, match="stage_openaire_dump_v4"):
+    with pytest.raises(RuntimeError, match="stage_openaire_dump"):
         transformation.check_staging_columns(con, strict=True)
     assert transformation.check_staging_columns(con, strict=True, allow_missing=True) == [("work", "countries")]

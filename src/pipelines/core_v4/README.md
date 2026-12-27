@@ -19,7 +19,7 @@ and `cordis_full_projects_no_pdfs_raw.duckdb`. Every database is attached READ_O
 ## 0. Pipeline overview and decisions (phases 2 and 3)
 
 ```
-openaire_staging_v4 + ror_raw + cordis_full + core_v2 geolocation files
+openaire_staging + ror_raw + cordis_full + core_v2 geolocation files
         │  core_v4_transformation   (trim works to 50M, ROR + Cordis + core_v2 coordinates, addresses)
         ▼
 core_v4_staging.duckdb  (read-only from here on)
@@ -62,7 +62,7 @@ ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestr
 # limit run (separate paths): add --config limit=50 ; dry run: -n ; geolocation: --config geolocation_max_requests=N
 ```
 
-Prerequisites on prod: rebuilt `openaire_staging_v4.duckdb` (`stage_openaire_dump_v4`; the transformation aborts if `doi`/`countries`
+Prerequisites on prod: rebuilt `openaire_staging.duckdb` (`stage_openaire_dump`; the transformation aborts if `doi`/`countries`
 or the `citation` table are missing), `ror_raw`, the full Cordis DB, `data/pile/core_v2_geolocation/{core_v2_geolocations,core_v2_institution_pic}.duckdb`
 (placed by hand), `data/models/nllb` (download on a login node), `data/models/bert_classifier`.
 
@@ -76,7 +76,7 @@ participants).
 |---|---|
 | OpenAire raw | `reports/sources/dumps/openaire_dump_2026_06_05.md` |
 | OpenAire staging (v3, read by core_v3) | `reports/sources/dumps/openaire_dump_staging_2_2026_06_05.md` |
-| OpenAire staging v4 (adds `work.countries`) | `reports/sources/dumps/openaire_dump_staging_v4_2026_06_05.md` |
+| OpenAire staging (adds `work.countries`) | `reports/sources/dumps/openaire_dump_staging_2026_06_05.md` |
 | ROR | `reports/sources/dumps/ror_dump_2026_08_03.md` |
 | Cordis | `reports/sources/apis/cordis/full_projects_no_pdfs.md` |
 | Minorities | `reports/sources/dumps/minorities.md` (a dump, not under `apis/cordis/`) |
@@ -84,7 +84,7 @@ participants).
 
 `reports/` is gitignored: these files exist on the machine that ran the report rules.
 
-`python -m sources.dumps.openaire.staging` (rule `stage_openaire_dump_v4`) deletes and rebuilds `openaire_staging_v4.duckdb`.
+`python -m sources.dumps.openaire.staging` (rule `stage_openaire_dump`) deletes and rebuilds `openaire_staging.duckdb`.
 core_v3 read the older `openaire_staging_2.duckdb`, which lacks `project.doi` and `work.countries` and is no longer built.
 
 ## 2. Column changelog: OpenAire raw to staging (prod coverage)

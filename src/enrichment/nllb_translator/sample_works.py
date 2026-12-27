@@ -27,14 +27,14 @@ DEFAULT_OUT = get_project_root_path() / "data/enrichment/nllb_sample/works_2018_
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--n", type=int, default=200_000)
-    parser.add_argument("--db", default=None, help="openaire staging duckdb (default: path_duck_staging_v4)")
+    parser.add_argument("--db", default=None, help="openaire staging duckdb (default: path_duck_staging)")
     parser.add_argument("--out", default=str(DEFAULT_OUT))
     parser.add_argument("--memory-gb", type=int, default=48)
     parser.add_argument("--threads", type=int, default=16)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
-    db = args.db or get_dumps_paths()["openaire_dump"]["path_duck_staging_v4"]
+    db = args.db or get_dumps_paths()["openaire_dump"]["path_duck_staging"]
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(db, read_only=True, config={"memory_limit": f"{args.memory_gb}GB", "threads": args.threads})

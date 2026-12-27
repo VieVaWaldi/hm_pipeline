@@ -1,5 +1,5 @@
 """
-Core v4 Transformation — seeds core_v4's staging duckdb from OpenAire staging v4
+Core v4 Transformation — seeds core_v4's staging duckdb from OpenAire staging
 (trimming works to a cap while seeding), then merges in ROR + Cordis columns.
 
 Like core_v3 (src/pipelines/core_v3/transformation.py) but:
@@ -13,7 +13,7 @@ The target (`core_v4.path_duck_staging`, or the `core_v4_limit` one) is deleted 
 rebuilt from scratch on every run. Persistent caches (path_cache_dir) and enrichment
 side outputs (path_enrichment_dir) are never touched.
 
-Seed (tables copied from OpenAire staging v4, `openaire_dump.path_duck_staging_v4`):
+Seed (tables copied from OpenAire staging, `openaire_dump.path_duck_staging`):
   - organization, project: whole
   - relation: cascaded to the kept works, and rows whose project or organization endpoint is missing from
     `project` / `organization` are dropped (logged)
@@ -48,7 +48,7 @@ and citations (no FK-chasing). ROR and Cordis are still joined in full. _trim_wo
 as in the full run, so a work with no matching relation is still dropped either way.
 
 Prerequisites:
-  - OpenAire staging v4 (`python -m sources.dumps.openaire.staging`)
+  - OpenAire staging (`python -m sources.dumps.openaire.staging`)
   - Close all notebooks/kernels that have the duckdb files open (DuckDB is single-writer).
 """
 
@@ -79,7 +79,7 @@ TIER_NAMES = {0: "project-linked", 1: "org-only"}
 
 @dataclass
 class Paths:
-    staging: Path  # OpenAire staging v4 (input)
+    staging: Path  # OpenAire staging (input)
     ror: Path
     cordis: Path
     out: Path  # core_v4 staging (output, rebuilt from scratch)
@@ -111,7 +111,7 @@ def resolve_paths(
     return Paths(
         # a --staging-db override (tests, ad-hoc runs) or the limit variant stays tolerant about missing columns
         strict_columns=variant == "full" and staging_db is None,
-        staging=Path(staging_db or get_dumps_paths()["openaire_dump"]["path_duck_staging_v4"]),
+        staging=Path(staging_db or get_dumps_paths()["openaire_dump"]["path_duck_staging"]),
         ror=Path(get_dumps_paths()["ror_dump"]["path_duck"]),
         # dev override (`--cordis-db`, or the env var so a Snakemake run picks it up): the full Cordis db is empty locally
         cordis=Path(
@@ -149,7 +149,7 @@ def _one(con: duckdb.DuckDBPyConnection, sql: str) -> Any:
     return con.execute(sql).fetchone()[0]
 
 
-# Columns of staging v4 that later steps use; an older staging built before they were added would lose them silently.
+# Columns of the OpenAire staging that later steps use; an older staging built before they were added would lose them silently.
 REQUIRED_STAGING_COLUMNS = {
     ("project", "doi"): "the DOI fallback of the Cordis project match (Cordis projects without a grantId match are lost)",
     ("work", "countries"): "the normalisation of work.countries (common.countries)",
@@ -162,8 +162,8 @@ def check_staging_columns(con: duckdb.DuckDBPyConnection, strict: bool, allow_mi
     A missing `citation` table always aborts. Returns the missing (table, column) pairs."""
     if not _has_column(con, "openaire", "citation", "citing"):
         raise RuntimeError(
-            "the OpenAire staging v4 has no citation table. It was built before the table was added: rebuild it "
-            "(`python -m sources.dumps.openaire.staging`, rule stage_openaire_dump_v4)."
+            "the OpenAire staging has no citation table. It was built before the table was added: rebuild it "
+            "(`python -m sources.dumps.openaire.staging`, rule stage_openaire_dump)."
         )
     missing = [tc for tc in REQUIRED_STAGING_COLUMNS if not _has_column(con, "openaire", *tc)]
     if not missing:
@@ -171,8 +171,8 @@ def check_staging_columns(con: duckdb.DuckDBPyConnection, strict: bool, allow_mi
     what = "; ".join(f"openaire.{t}.{c}: {REQUIRED_STAGING_COLUMNS[(t, c)]}" for t, c in missing)
     if strict and not allow_missing:
         raise RuntimeError(
-            f"the OpenAire staging v4 lacks column(s) that would be silently skipped ({what}). It was built before they were "
-            "added: rebuild it (`python -m sources.dumps.openaire.staging`, rule stage_openaire_dump_v4), or pass "
+            f"the OpenAire staging lacks column(s) that would be silently skipped ({what}). It was built before they were "
+            "added: rebuild it (`python -m sources.dumps.openaire.staging`, rule stage_openaire_dump), or pass "
             "--allow-missing-columns to run without them."
         )
     for t, c in missing:
@@ -741,7 +741,7 @@ def build(
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Core v4 transformation: seed from OpenAire staging v4 (trimming works), merge in ROR + Cordis."
+        description="Core v4 transformation: seed from OpenAire staging (trimming works), merge in ROR + Cordis."
     )
     parser.add_argument(
         "--variant",
@@ -752,7 +752,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument(
         "--staging-db",
         default=None,
-        help="OpenAire staging v4 duckdb (default: config openaire_dump.path_duck_staging_v4)",
+        help="OpenAire staging duckdb (default: config openaire_dump.path_duck_staging)",
     )
     parser.add_argument(
         "--limit",
@@ -782,7 +782,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         "--allow-missing-columns",
         action="store_true",
         help="run although the OpenAire staging lacks project.doi / work.countries (their steps are skipped with a WARNING). "
-        "Without it the full run aborts: rebuild the staging (stage_openaire_dump_v4) instead.",
+        "Without it the full run aborts: rebuild the staging (stage_openaire_dump) instead.",
     )
     parser.add_argument(
         "--work-cap",
@@ -805,7 +805,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     logging.info(f"CORE V4 TRANSFORMATION ({variant})")
     logging.info(f"Target:              {paths.out}")
-    logging.info(f"OpenAire staging v4: {paths.staging}")
+    logging.info(f"OpenAire staging: {paths.staging}")
     logging.info(f"ROR:                 {paths.ror}")
     logging.info(f"Cordis:              {paths.cordis}")
     logging.info(f"core_v2 geolocation: {paths.core_v2_geo}")

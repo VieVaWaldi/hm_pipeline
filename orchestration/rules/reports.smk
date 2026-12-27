@@ -3,7 +3,7 @@ _OPENAIRE_VERSION = DUMP_PATHS["openaire_dump"]["version"]
 
 REPORT_NAME_ROR_DUMP = f"ror_dump_{_ROR_VERSION}"
 REPORT_NAME_OPENAIRE_DUMP = f"openaire_dump_{_OPENAIRE_VERSION}"
-REPORT_NAME_OPENAIRE_DUMP_STAGING_V4 = f"openaire_dump_staging_v4_{_OPENAIRE_VERSION}"
+REPORT_NAME_OPENAIRE_DUMP_STAGING = f"openaire_dump_staging_{_OPENAIRE_VERSION}"
 REPORT_NAME_MINORITIES = "minorities"
 REPORT_NAME_OA_TOPICS = "oa_topics"
 
@@ -21,7 +21,7 @@ REPORTS = {
     f"sources/dumps/{REPORT_NAME_MINORITIES}": (rules.load_minorities.output, "small"),
     f"sources/dumps/{REPORT_NAME_OA_TOPICS}": (rules.load_oa_topics.output, "small"),
     f"sources/dumps/{REPORT_NAME_OPENAIRE_DUMP}": (rules.load_openaire_dump.output, "openaire"),
-    f"sources/dumps/{REPORT_NAME_OPENAIRE_DUMP_STAGING_V4}": (rules.stage_openaire_dump_v4.output, "openaire"),
+    f"sources/dumps/{REPORT_NAME_OPENAIRE_DUMP_STAGING}": (rules.stage_openaire_dump.output, "openaire"),
     **{
         f"sources/apis/{source}/{query_id}": (f"data/checkpoints/loading/{source}_{query_id}/mtime.cp", "medium")
         for source in QUERY_SOURCES

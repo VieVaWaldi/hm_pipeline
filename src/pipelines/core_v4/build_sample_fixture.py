@@ -1,12 +1,12 @@
 """
-Reproducible synthetic OpenAire staging-v4 fixture for local end-to-end runs of core_v4.
+Reproducible synthetic OpenAire staging fixture for local end-to-end runs of core_v4.
 
-There is no representative local sample of `openaire_staging_v4.duckdb` (the 1000-row
+There is no representative local sample of `openaire_staging.duckdb` (the 1000-row
 `openaire_staging_2.duckdb` has no doi/countries columns and its relations do not line up), so this builds
 one. Output (git-ignored, under data/duckdb/sample/):
 
     openaire_staging_v4_sample.duckdb   tables organization, project, work, relation with EXACTLY the
-                                        staging-v4 schema of src/sources/dumps/openaire/staging.py
+                                        staging schema of src/sources/dumps/openaire/staging.py
     sample_truth.duckdb                 what was planted where (minority qids, pillar bitmask, org variants,
                                         DOI-only projects, ...), so a run can be checked against it
 

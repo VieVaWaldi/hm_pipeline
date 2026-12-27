@@ -34,16 +34,16 @@ rule load_openaire_dump:
         "python -m sources.dumps.openaire.loader --mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"
 
 
-rule stage_openaire_dump_v4:
+rule stage_openaire_dump:
     input:
         rules.load_openaire_dump.output,
     output:
-        DUMP_PATHS["openaire_dump"]["path_duck_staging_v4"],
+        DUMP_PATHS["openaire_dump"]["path_duck_staging"],
     resources:
         mem_mb=200000,
         runtime=4320,
         cpus_per_task=32,
     log:
-        str(LOGGING_PATH / "stage_openaire_dump_v4.log"),
+        str(LOGGING_PATH / "stage_openaire_dump.log"),
     shell:
         "python -m sources.dumps.openaire.staging --mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"

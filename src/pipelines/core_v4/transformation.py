@@ -33,7 +33,7 @@ Merge (adds columns to the seeded tables, no new tables created):
                   address_street, address_postalcode, address_city, address_country, nuts3
   - relation:     cordis_ec_contribution, cordis_type
   Geolocation tiers, in order, each only where geolocation is still NULL: ROR, Cordis (project-scoped match, then an
-  org-level PIC pass), core_v2 (legacy harvested Cordis coordinates, optional file).
+  org-level PIC pass), core_v2 (legacy harvested Cordis coordinates).
 
 Usage:
     uv run python -m pipelines.core_v4.transformation                       # full run
@@ -84,8 +84,8 @@ class Paths:
     cordis: Path
     out: Path  # core_v4 staging (output, rebuilt from scratch)
     work_cap: int
-    core_v2_geo: Optional[Path] = None  # legacy geolocations (optional; skipped when missing)
-    core_v2_pic: Optional[Path] = None  # legacy institution_pic, a SEPARATE file (optional; name + country only without it)
+    core_v2_geo: Optional[Path] = None  # legacy geolocations
+    core_v2_pic: Optional[Path] = None  # legacy institution_pic, a SEPARATE file
     strict_columns: bool = False  # the configured (real) staging must have project.doi and work.countries, see check_staging_columns
 
 
@@ -184,15 +184,16 @@ def check_staging_columns(con: duckdb.DuckDBPyConnection, strict: bool, allow_mi
 # Sources: whole OpenAire staging (full), or a plain independent slice (limit)
 # ---------------------------------------------------------------------------
 def _define_sources(con: duckdb.DuckDBPyConnection, limit: Optional[int]) -> None:
-    """Defines temp views _src_{organization,project,work,relation,citation} that the seed reads."""
+    """Defines _src_{organization,project,work,relation,citation} that the seed reads."""
     if not limit:
         for table in ("organization", "project", "work", "relation", "citation"):
             con.execute(f"CREATE OR REPLACE TEMP VIEW _src_{table} AS SELECT * FROM openaire.{table}")
         return
 
     # Plain independent slice, no FK-chasing: first N rows of each, plus all locally available relations and citations.
+    # Tables, not views: a view would pick its N rows again on every read, and not always the same ones.
     for table in ("organization", "project", "work"):
-        con.execute(f"CREATE OR REPLACE TEMP VIEW _src_{table} AS SELECT * FROM openaire.{table} LIMIT {limit}")
+        con.execute(f"CREATE OR REPLACE TEMP TABLE _src_{table} AS SELECT * FROM openaire.{table} LIMIT {limit}")
     con.execute("CREATE OR REPLACE TEMP VIEW _src_relation AS SELECT * FROM openaire.relation")
     con.execute("CREATE OR REPLACE TEMP VIEW _src_citation AS SELECT * FROM openaire.citation")
     logging.info(
@@ -280,17 +281,12 @@ def _seed(con: duckdb.DuckDBPyConnection, work_cap: int) -> Dict[str, Any]:
 
     # Join the kept ids to the wide table (no sort of the wide table). Future dates -> NULL,
     # country codes normalised.
-    if not _has_column(con, "openaire", "work", "countries"):
-        logging.warning("OpenAire staging has no work.countries: work.countries stays as it is (no normalisation)")
-    countries = (
-        "countries"
-        if not _has_column(con, "openaire", "work", "countries")
-        else "CASE WHEN countries IS NULL THEN NULL "
-        "ELSE list_sort(list_distinct(list_transform(countries, x -> norm_cc(x)))) END"
-    )
     replace = "CASE WHEN w.publicationDate <= current_date THEN w.publicationDate END AS publicationDate"
     if _has_column(con, "openaire", "work", "countries"):
-        replace += f", {countries.replace('countries', 'w.countries')} AS countries"
+        replace += """, CASE WHEN w.countries IS NULL THEN NULL
+            ELSE list_sort(list_distinct(list_transform(w.countries, x -> norm_cc(x)))) END AS countries"""
+    else:
+        logging.warning("OpenAire staging has no work.countries: nothing to normalise")
     # link_tier (0 = project-linked, 1 = org-only) is the tier the trim ranked the work by; kept as the LAST column
     con.execute(f"""CREATE OR REPLACE TABLE work AS
             SELECT w.* REPLACE ({replace}), k.tier::SMALLINT AS link_tier
@@ -557,8 +553,8 @@ def _merge_core_v2(
     con: duckdb.DuckDBPyConnection, core_v2_db: Optional[Path], core_v2_pic_db: Optional[Path] = None
 ) -> Dict[str, Any]:
     """Coordinates from the harvested core_v2 Cordis institutions, only for orgs whose geolocation is still NULL.
-    Both files are optional: no geolocations file = the tier is skipped with a warning (prod must still run); no
-    institution_pic file = name + country only."""
+    Snakemake requires both files. Run by hand, a missing file is only a warning: no geolocations file = the tier is
+    skipped, no institution_pic file = name + country only."""
     if core_v2_db is None or not core_v2_db.exists():
         logging.warning(f"core_v2 geolocations not found ({core_v2_db}): skipping the core_v2 tier")
         return {"skipped": True}
@@ -652,7 +648,7 @@ def build(
 ) -> Dict[str, Any]:
     """Rebuilds `paths.out` from scratch. Returns the headline numbers (also logged)."""
     if paths.work_cap < 1:
-        raise ValueError(f"work_cap must be >= 1, got {paths.work_cap}")
+        raise RuntimeError(f"work_cap must be >= 1, got {paths.work_cap}")
 
     # before the previous output is removed: an abort here leaves the last good staging alone
     probe = duckdb.connect()
@@ -769,13 +765,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument(
         "--core-v2-geo",
         default=None,
-        help="legacy core_v2 geolocations duckdb (default: config path_core_v2_geolocations); skipped when missing",
+        help="legacy core_v2 geolocations duckdb (default: config path_core_v2_geolocations)",
     )
     parser.add_argument(
         "--core-v2-pic",
         default=None,
-        help="legacy core_v2 institution_pic duckdb, a separate file (default: config path_core_v2_institution_pic); "
-        "name + country only when missing",
+        help="legacy core_v2 institution_pic duckdb, a separate file (default: config path_core_v2_institution_pic)",
     )
     parser.add_argument(
         "--cordis-db",

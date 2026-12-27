@@ -71,7 +71,7 @@ def run(con: duckdb.DuckDBPyConnection, out: SideOutput, *, limit: Optional[int]
         if write:
             out.write(pa.Table.from_batches([batch]))
     cursor.close()
-    if write:
+    if write and limit is None:
         out.finish(staging_stamp(con, "organization"))
     logging.info(f"regions: {total:,} rows {'written' if write else 'computed (--test, nothing written)'}")
     return total

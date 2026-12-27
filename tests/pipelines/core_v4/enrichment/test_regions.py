@@ -61,3 +61,10 @@ def test_test_mode_writes_nothing(tmp_path):
     con = open_db(make_staging_fixture(tmp_path / "s.duckdb"))
     out = SideOutput(tmp_path / "e", "regions", "organization")
     assert run(con, out, limit=1, write=False) == 1 and not out.dir.exists()
+
+
+def test_limited_run_is_not_complete_and_resumes(tmp_path):
+    con = open_db(make_staging_fixture(tmp_path / "s.duckdb"))
+    out = SideOutput(tmp_path / "e", "regions", "organization")
+    assert run(con, out, limit=1) == 1 and not out.is_complete()
+    assert run(con, out) == 1 and out.is_complete()

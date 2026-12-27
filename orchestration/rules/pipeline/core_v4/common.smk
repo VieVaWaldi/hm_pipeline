@@ -20,6 +20,8 @@ CORE_V4_PATHS = {
     "projects": _core_v4_config[f"path_duck_projects{CORE_V4_SUFFIX}"],
     "works": _core_v4_config[f"path_duck_works{CORE_V4_SUFFIX}"],
     "works_base": _core_v4_config[f"path_duck_works_base{CORE_V4_SUFFIX}"],
+    "core_v2_geolocations": _core_v4_config["path_core_v2_geolocations"],
+    "core_v2_institution_pic": _core_v4_config["path_core_v2_institution_pic"],
     "enrichment_dir": _core_v4_config[f"path_enrichment_dir{CORE_V4_SUFFIX}"].rstrip("/"),
 }
 

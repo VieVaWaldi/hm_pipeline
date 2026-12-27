@@ -142,6 +142,8 @@ def run(
         )
     if not write:
         logging.info(f"dry run (--test): {written:,} rows would be written; nothing was written")
+    elif limit is not None:
+        logging.info("--limit given: not marking the output complete (no _SUCCESS)")
     elif enricher.stats.deferred == 0:
         out.finish(staging_stamp(con, "organization"))
     else:

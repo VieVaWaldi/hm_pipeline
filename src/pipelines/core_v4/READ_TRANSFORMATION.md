@@ -155,11 +155,12 @@ Applied after ROR and Cordis, **only where `geolocation IS NULL`**, setting `geo
 coordinates (no address columns). Two input files, both harvested from the old core_v2, both in the subdirectory
 `data/pile/core_v2_geolocation/` (prod: `/work/lu72hip/data/pile/core_v2_geolocation/`):
 
-| config key (both blocks) | file | CLI override | when missing |
+| config key (both blocks) | file | CLI override | when missing (run by hand) |
 |---|---|---|---|
 | `path_core_v2_geolocations` | `core_v2_geolocations.duckdb`, table `institution` | `--core-v2-geo PATH` | warning, the whole tier is skipped, the run continues |
 | `path_core_v2_institution_pic` | `core_v2_institution_pic.duckdb`, table `institution_pic` (a **separate** file, ATTACHed read-only) | `--core-v2-pic PATH` | warning, name + country only |
 
+Both are inputs of the Snakemake rule, so a Snakemake run doesn't start without them.
 (A stale copy at `data/pile/core_v2_geolocations.duckdb` is ignored.)
 
 Table `institution` (65,961 rows, all Cordis institutions, all with coordinates): `geolocation DOUBLE[]` is **`[lon, lat]`** and is
@@ -185,13 +186,10 @@ country only, 500 unknown): 45,000 usable pic rows, all resolving to an `institu
 
 ## 6. `--limit N` sample
 
-Writes only to `core_v4_limit.path_duck_staging_limit`. Steps:
-1. N projects, ordered by: grantId exists in Cordis, produces at least one work, id (hashes, so a fixed pseudo-random order).
-2. Their relations, the works they produce (if the work exists), plus org-only works of the orgs they touch, in id order, at most
-   5*N of them, so the trim has something to drop.
-3. Relations of the sampled projects and the product-side relations of the sampled works. Orgs = every organization those relations
-   point at. So no relation points at a missing project, work or org.
-4. Cap = `min(work_cap, max(3*N, produced + N))`: all produced works stay and about N org-only ones (both tiers are exercised).
+Writes only to `core_v4_limit.path_duck_staging_limit`. The sample is a plain slice: the first N rows each of project, work and
+organization, plus all relations and citations. The three slices are independent, so they rarely belong together. From there
+everything runs as in the full run, with the same `work_cap`: works without a relation and relations to rows outside the slice
+are dropped. Ending up with few or 0 works is normal.
 
 ROR and Cordis are joined in full (attached, never copied). The full-run tests cover everything else.
 
@@ -203,7 +201,7 @@ the required-column check (abort in the full variant, `--allow-missing-columns`,
 date (also with reversed insertion order), future dates nulled, relation cascade, country normalisation, rebuild from scratch, ROR
 `[lat, lng]`, PIC before name+country, name-only never matches, no match without country, relation columns only on existing
 relations, DOI fallback, addresses only on matched orgs, Cordis coordinates only when geolocation was NULL, institution choice, the
-org-level PIC pass, the core_v2 tier (PIC first, digits only, standard/unambiguous PICs only via the flag columns, name fallback for institutions without a usable PIC, no or incomplete pic file, missing geolocations file, config keys and CLI overrides), the limit sample (FK check) and that a limit run never writes to the full path.
+org-level PIC pass, the core_v2 tier (PIC first, digits only, standard/unambiguous PICs only via the flag columns, name fallback for institutions without a usable PIC, no or incomplete pic file, missing files, config keys and CLI overrides), the limit sample (plain slice, 0 works possible) and that a limit run never writes to the full path.
 
 ## Not done / open
 

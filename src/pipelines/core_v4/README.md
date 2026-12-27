@@ -64,7 +64,7 @@ ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestr
 
 Prerequisites on prod: rebuilt `openaire_staging_v4.duckdb` (`stage_openaire_dump_v4`; the transformation aborts if `doi`/`countries`
 or the `citation` table are missing), `ror_raw`, the full Cordis DB, `data/pile/core_v2_geolocation/{core_v2_geolocations,core_v2_institution_pic}.duckdb`
-(optional), `data/models/nllb` (download on a login node), `data/models/bert_classifier`.
+(placed by hand), `data/models/nllb` (download on a login node), `data/models/bert_classifier`.
 
 One-off diagnostics (prod, read-only): `investigation/cordis_project_match.py` (why grantId matching fell to 61.2%, what a DOI
 join recovers) and `investigation/geolocation_coverage.py` (coordinates per tier and, above all, projects with ≥ 2 geolocated

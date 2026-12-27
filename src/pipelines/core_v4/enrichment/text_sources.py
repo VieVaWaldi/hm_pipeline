@@ -133,7 +133,12 @@ def text_sql(
         nllb = SideOutput(enrichment_dir, "nllb", entity)
         aggs = ", ".join(f"max(text_en) FILTER (WHERE field = '{f}') AS t_{f}" for f in fields)
         field_list = ", ".join(f"'{f}'" for f in fields)
-        cte = f"WITH nllb AS (SELECT id, {aggs} FROM ({nllb.read_all_sql()}) WHERE field IN ({field_list}) GROUP BY id) "
+        # The join does not push the shard predicate down: without it here, every shard aggregates all translations.
+        shard_filter = f" AND {shard.sql('id')}" if shard.sql("id") else ""
+        cte = (
+            f"WITH nllb AS (SELECT id, {aggs} FROM ({nllb.read_all_sql()}) "
+            f"WHERE field IN ({field_list}){shard_filter} GROUP BY id) "
+        )
         join = "LEFT JOIN nllb n ON n.id = e.id"
         parts = [f"COALESCE(n.t_{f}, {originals[f]})" for f in fields]
     else:

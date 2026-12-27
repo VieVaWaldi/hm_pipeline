@@ -116,9 +116,10 @@ def run_entity(
     seen = SideOutput(enrichment_dir, "minorities/seen", entity, shard=shard, schema=SEEN_SCHEMA)
     if not dry_run:
         out.begin(reset=reset)
-        seen.begin(reset=reset)
+        redo = not out.own_parts()  # --reset, or results deleted: redo the shard instead of skipping every row
+        seen.begin(reset=redo)
         counts_file = out.dir / f"_keyword_counts-{shard.index}.json"
-        if reset:
+        if redo:
             counts_file.unlink(missing_ok=True)
 
     totals = {"rows": 0, "rows_hit": 0}

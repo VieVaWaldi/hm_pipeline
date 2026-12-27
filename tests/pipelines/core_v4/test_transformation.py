@@ -2,7 +2,7 @@
 Tests for core_v4 transformation against tiny duckdb fixtures in tmp_path (OpenAire staging v4, ROR,
 Cordis). Never touches real data or the configured paths.
 
-    uv run python -m pytest src/pipelines/core_v4/test_transformation.py
+    ENV=dev uv run pytest tests/pipelines/core_v4/test_transformation.py
 """
 
 import itertools
@@ -795,26 +795,26 @@ def big_staging(n_projects=12):
     return dict(orgs=orgs, projects=projects, works=works, relations=relations)
 
 
-def test_limit_sample_is_fk_respecting_and_cap_binds(tmp_path):
-    cordis = dict(projects=[(10, "g9", None), (11, "g4", None)])  # projects whose grantId is in Cordis come first
-    result, con = run(tmp_path, big_staging(), cordis=cordis, cap=10_000, limit=3)
-    assert result["work_cap"] == 9  # min(work_cap, 3 * N)
-    projects = ids(con, "project")
-    assert len(projects) == 3 and {PROJ + 9, PROJ + 4} <= set(projects)
-    assert len(ids(con, "work")) == 9  # cap binds: 6 produced + org-only works, capped
-    assert result["seed"]["tiers"][0] == {"total": 6, "kept": 6}
-    assert result["seed"]["tiers"][1]["total"] > result["seed"]["tiers"][1]["kept"] == 3
-    assert result["dangling_relations"] == 0
-    # every relation endpoint exists
-    dangling = con.execute("""SELECT count(*) FROM relation r WHERE
-              (r.sourceType = 'project' AND r.source NOT IN (SELECT id FROM project))
-           OR (r.targetType = 'organization' AND r.target NOT IN (SELECT id FROM organization))""").fetchone()[0]
-    assert dangling == 0
+def test_limit_sample_is_a_plain_slice(tmp_path):
+    result, con = run(tmp_path, big_staging(), cap=10_000, limit=3)
+    assert result["work_cap"] == 10_000
+    assert ids(con, "project") == [PROJ + 1, PROJ + 2, PROJ + 3]
+    assert ids(con, "organization") == [ORG + 1, ORG + 2, ORG + 3]
+    assert works_kept(con) == [1, 2, 3]
+    # only relations inside the slice survive: 3 participants, 3 produced works, 3 authored works
+    assert con.execute("SELECT count(*) FROM relation").fetchone()[0] == 9
 
 
-def test_limit_cap_never_above_work_cap(tmp_path):
-    result, con = run(tmp_path, big_staging(), cap=4, limit=3)
-    assert result["work_cap"] == 4 and len(ids(con, "work")) == 4
+def test_limit_sample_does_not_look_for_linked_works(tmp_path):
+    works = [(i, date(2020, 1, 1), True, None) for i in (1, 2)]
+    staging = dict(orgs=[(1, "O", "DE")], projects=[(1, "g", None)], works=works, relations=[participant(1, 1), produces(1, 2)])
+    _, con = run(tmp_path, staging, limit=1)
+    assert works_kept(con) == [] and ids(con, "project") == [PROJ + 1]
+
+
+def test_limit_run_applies_the_work_cap(tmp_path):
+    _, con = run(tmp_path, big_staging(), cap=2, limit=3)
+    assert len(ids(con, "work")) == 2
 
 
 def _patch_config(monkeypatch, tmp_path):
@@ -848,7 +848,7 @@ def test_limit_variant_never_writes_full_paths(tmp_path, monkeypatch):
     limit_out = tmp_path / "limit_staging.duckdb"
     assert limit_out.exists()
     con = duckdb.connect(str(limit_out), read_only=True)
-    assert con.execute("SELECT count(*) FROM work").fetchone()[0] == 5  # config work_cap 5 < 3 * 3
+    assert con.execute("SELECT count(*) FROM work").fetchone()[0] == 3
     con.close()
     assert transformation.resolve_paths("limit").out == limit_out
     assert transformation.resolve_paths("full").out == full
@@ -1008,6 +1008,13 @@ def test_limit_variant_and_staging_db_override_stay_tolerant_but_warn(tmp_path, 
     with caplog.at_level("WARNING"):
         main(["--staging-db", str(staging)])  # explicit override in a full run: tolerant too
     assert "no project.doi" in caplog.text and "no work.countries" in caplog.text
+
+
+def test_bad_work_cap_ends_with_a_message(tmp_path, monkeypatch, caplog):
+    _patch_config(monkeypatch, tmp_path)
+    with caplog.at_level("ERROR"), pytest.raises(SystemExit) as exc:
+        main(["--work-cap", "0"])
+    assert exc.value.code == 1 and "work_cap must be >= 1" in caplog.text
 
 
 def test_check_staging_columns_direct(tmp_path):

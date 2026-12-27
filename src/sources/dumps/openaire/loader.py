@@ -76,90 +76,51 @@ def _relation_json_source(source: Path, limit: int) -> str:
 DUCKDB_MEM_HEADROOM_MB = 40_000
 
 
-def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
-    config = get_dumps_paths()["openaire_dump"]
-    source = Path(config["path_raw"])
-    db = Path(config["path_duck"])
+def _log_table(con, table: str, start: datetime) -> None:
+    log_run_time(start)
+    count = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    logging.info(f"{table} rows: {count:,}")
 
-    ensure_path_exists(db)
 
-    logging.info("OPENAIRE DUMP INGESTION")
-    logging.info(f"Source: {source}")
-    logging.info(f"Target: {db}")
-    logging.info(f"Limit: {limit if limit > 0 else 'none (full load)'} files/entity")
-
-    con = create_duck_connection(str(db))
-
-    # Override defaults from create_duck_connection — this job needs more
-    con.execute(f"SET memory_limit='{mem_mb - DUCKDB_MEM_HEADROOM_MB}MB'")
-    con.execute(f"SET threads={threads}")
-
-    total_start = datetime.now()
-
-    # -------------------------------------------------------------------------
-    # 1. ORGANIZATION
-    # -------------------------------------------------------------------------
+def load_organization(con, source: Path, limit: int) -> None:
     logging.info("--- Loading organization ---")
-    t = datetime.now()
-
+    start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE organization AS
         SELECT * FROM read_json({_json_source(source / "organization", limit)},
             format='newline_delimited', compression='gzip', union_by_name=true)
     """)
+    _log_table(con, "organization", start)
 
-    log_run_time(t)
-    count = con.execute("SELECT COUNT(*) FROM organization").fetchone()[0]
-    logging.info(f"organization rows: {count:,}")
 
-    # -------------------------------------------------------------------------
-    # 2. PROJECT
-    # -------------------------------------------------------------------------
+def load_project(con, source: Path, limit: int) -> None:
     logging.info("--- Loading project ---")
-    t = datetime.now()
-
+    start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE project AS
         SELECT * FROM read_json({_json_source(source / "project", limit)},
             format='newline_delimited', compression='gzip', union_by_name=true)
     """)
+    _log_table(con, "project", start)
 
-    log_run_time(t)
-    count = con.execute("SELECT COUNT(*) FROM project").fetchone()[0]
-    logging.info(f"project rows: {count:,}")
 
-    # -------------------------------------------------------------------------
-    # 3. WORK  (loaded from publication/ directory only)
-    # -------------------------------------------------------------------------
+def load_work(con, source: Path, limit: int) -> None:
+    """Bad publication dates (e.g. 0001-12-30) stay as they are, the staging cleans them."""
     logging.info("--- Loading work ---")
-    t = datetime.now()
-
+    start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE work AS
         SELECT * FROM read_json({_json_source(source / "publication", limit)},
             format='newline_delimited', compression='gzip', union_by_name=true)
     """)
+    _log_table(con, "work", start)
 
-    log_run_time(t)
-    count = con.execute("SELECT COUNT(*) FROM work").fetchone()[0]
-    logging.info(f"work rows: {count:,}")
 
-    # publicationDate has bad values (e.g. 0001-12-30) — loaded as-is, cleaned in sanitization step.
-
-    # -------------------------------------------------------------------------
-    # 4. RELATION  (filtered — must run after work is loaded)
-    # -------------------------------------------------------------------------
-    # Filter logic:
-    #   a) relType.type must be one of: affiliation, outcome, participation
-    #      (excludes citation/product↔product, provision, and similarity)
-    #   b) Where either side is a 'product', that product must exist in work.
-    #      The work table is loaded from publication/ only, so the semi-join
-    #      implicitly restricts products to publications.
-    #   c) participation (organization <-> project) has no product side — passes through.
-    #
-    logging.info("--- Loading relation (filtered) ---")
-    t = datetime.now()
-
+def load_relation(con, source: Path, limit: int) -> None:
+    """Only affiliation, outcome and participation. A product in a relation must be in `work`, which is loaded
+    from publication/ only, so this must run after load_work and keeps publications only."""
+    logging.info("--- Loading relation ---")
+    start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE relation AS
         SELECT r.*
@@ -172,11 +133,7 @@ def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
               OR (r.sourceType != 'product' AND r.targetType != 'product')
           )
     """)
-
-    log_run_time(t)
-    count = con.execute("SELECT COUNT(*) FROM relation").fetchone()[0]
-    logging.info(f"relation rows (filtered): {count:,}")
-
+    _log_table(con, "relation", start)
     type_dist = con.execute("""
         SELECT relType.type, COUNT(*) as cnt
         FROM relation
@@ -186,12 +143,10 @@ def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
     for row in type_dist:
         logging.info(f"  {row[0]}: {row[1]:,}")
 
-    # -------------------------------------------------------------------------
-    # 5. CITATION  (source cites target)
-    # -------------------------------------------------------------------------
-    logging.info("--- Loading citation ---")
-    t = datetime.now()
 
+def load_citation(con, source: Path, limit: int) -> None:
+    logging.info("--- Loading citation ---")
+    start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE citation AS
         SELECT source AS citing, target AS cited
@@ -199,20 +154,10 @@ def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
             format='newline_delimited', compression='gzip',
             columns={{'source': 'VARCHAR', 'target': 'VARCHAR'}})
     """)
+    _log_table(con, "citation", start)
 
-    log_run_time(t)
-    count = con.execute("SELECT COUNT(*) FROM citation").fetchone()[0]
-    logging.info(f"citation rows: {count:,}")
 
-    # -------------------------------------------------------------------------
-    # VERIFY
-    # -------------------------------------------------------------------------
-    logging.info("--- Final verification ---")
-
-    for table in ["organization", "project", "work", "relation", "citation"]:
-        count = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-        logging.info(f"  {table}: {count:,} rows")
-
+def log_samples(con) -> None:
     schema_work = con.execute("DESCRIBE work").df()
     logging.info(f"work schema:\n{schema_work.to_string(index=False)}")
 
@@ -228,13 +173,33 @@ def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
     """).df()
     logging.info(f"relation sample:\n{sample_rel.to_string(index=False)}")
 
-    db_size_mb = db.stat().st_size / (1024 ** 2)
-    logging.info(f"DuckDB file size: {db_size_mb:,.1f} MB")
 
-    log_run_time(total_start)
-    logging.info(f"Database location: {db}")
+def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
+    config = get_dumps_paths()["openaire_dump"]
+    source = Path(config["path_raw"])
+    db = Path(config["path_duck"])
+    ensure_path_exists(db)
 
+    logging.info("OPENAIRE DUMP INGESTION")
+    logging.info(f"Source: {source}")
+    logging.info(f"Target: {db}")
+    logging.info(f"Limit: {limit if limit > 0 else 'none (full load)'} files/entity")
+
+    con = create_duck_connection(str(db))
+    con.execute(f"SET memory_limit='{mem_mb - DUCKDB_MEM_HEADROOM_MB}MB'")
+    con.execute(f"SET threads={threads}")
+
+    start = datetime.now()
+    load_organization(con, source, limit)
+    load_project(con, source, limit)
+    load_work(con, source, limit)
+    load_relation(con, source, limit)
+    load_citation(con, source, limit)
+    log_samples(con)
     con.close()
+
+    logging.info(f"DuckDB file size: {db.stat().st_size / (1024 ** 2):,.1f} MB")
+    log_run_time(start)
 
 
 if __name__ == "__main__":

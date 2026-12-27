@@ -6,13 +6,10 @@ Runs the OpenAIRE loader and staging on a tiny dump in tmp_path and checks the `
 
 import gzip
 import json
-import runpy
-import sys
 
 import duckdb
 
-from common.config import dumps
-from sources.dumps.openaire import loader
+from sources.dumps.openaire import loader, staging as openaire_staging
 
 ORGANIZATION = {
     "id": "o1", "legalName": "Org", "legalShortName": "O", "websiteUrl": "https://o.org", "alternativeNames": ["Organisation"],
@@ -68,8 +65,7 @@ def test_citation_from_dump_to_staging(tmp_path, monkeypatch):
     _write(dump, "product_Cites", [_cites("dataset", "w1")], part=1)
     config = {"openaire_dump": {"path_raw": str(dump), "path_duck": str(raw), "path_duck_staging_v4": str(staging)}}
     monkeypatch.setattr(loader, "get_dumps_paths", lambda: config)
-    monkeypatch.setattr(dumps, "get_dumps_paths", lambda: config)
-    monkeypatch.setattr(sys, "argv", ["staging"])
+    monkeypatch.setattr(openaire_staging, "get_dumps_paths", lambda: config)
 
     loader.run_loader(limit=1, threads=2)
     assert _citations(raw) == [("w1", "dataset"), ("w1", "w2")]  # first file only
@@ -77,5 +73,5 @@ def test_citation_from_dump_to_staging(tmp_path, monkeypatch):
     loader.run_loader(threads=2)
     assert _citations(raw) == [("dataset", "w1"), ("w1", "dataset"), ("w1", "w2")]
 
-    runpy.run_module("sources.dumps.openaire.staging")  # the script runs at import
+    openaire_staging.run_staging(threads=2)
     assert _citations(staging) == duckdb.sql("SELECT hash('w1'), hash('w2')").fetchall()

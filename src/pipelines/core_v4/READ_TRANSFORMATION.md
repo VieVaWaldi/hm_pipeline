@@ -16,6 +16,7 @@ Tables are seeded first, then columns are added (no new tables). It differs from
 |---|---|---|
 | works | all 218M copied | trimmed **at seed time** to `work_cap` (default 50M), unlinked works never copied; `link_tier` column |
 | relation | all | only product-side relations of kept works; all project -> organization; rows with a missing project / organization endpoint dropped |
+| citation | not loaded | `citing`, `cited`; only rows where both works are kept |
 | countries | as found | `common.countries` (organization.countryCode, work.countries) |
 | ROR | `geolocation = [lat, lng]` (a `[NULL, NULL]` array when ROR has none) | same order, but NULL when ROR has no coordinates, plus `geolocation_source` |
 | Cordis project match | `grantId = id_original` | same, plus a DOI fallback |
@@ -35,14 +36,14 @@ python -m pipelines.core_v4.transformation [--variant full|limit] [--staging-db 
 silently, so in the **full variant with the configured staging** a missing column aborts before anything is touched (the
 previous staging is left alone) with a message that points at the rebuild (`python -m sources.dumps.openaire.staging`,
 rule `stage_openaire_dump_v4`). `--allow-missing-columns` runs anyway. The limit variant and an explicit `--staging-db` stay
-tolerant (tests, ad-hoc runs) but log a WARNING naming each skipped step.
+tolerant (tests, ad-hoc runs) but log a WARNING naming each skipped step. A missing `citation` table always aborts.
 
 `--mem-mb` / `--threads` are the shared `common.database.duck.resources` flags. `--limit N` implies `--variant limit`; `--variant full`
 together with `--limit` is rejected. `--variant limit` without `--limit` uses N = 1000.
 
 ## 1. Seed and work trim
 
-`organization`, `project` and `relation` come from staging v4. `work` is never copied whole:
+`organization`, `project`, `relation` and `citation` come from staging v4. `work` is never copied whole:
 
 1. `_work_link`: one row per work that a relation points at. Tier 0 = `project -produces-> product`,
    tier 1 = `product -hasAuthorInstitution-> organization` (tier 0 wins when both). Works without a relation are not in it.
@@ -60,6 +61,7 @@ together with `--limit` is rejected. `--variant limit` without `--limit` uses N 
    a project or organization that is referenced but was never harvested); the log prints how many rows lost the project, the
    organization, and how many rows in all (`result["seed"]["dangling_endpoints"]`). The final verification logs the number of
    relation rows that point at a dropped work and at a missing project / organization (both must be 0).
+6. `citation` (`citing`, `cited`) = only the rows where both works are in `_work_keep`.
 
 The log prints works in staging, linked, dropped as unlinked, future-dated, total/kept per tier, and where the cutoff falls
 (tier, date, kept of the works on that date).

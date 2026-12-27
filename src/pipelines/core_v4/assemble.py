@@ -5,7 +5,7 @@ and served first (their enrichment runs first, works are ~10x larger):
 
     --entity project  ->  path_duck_projects   project, organization, relation (project rows), topic, relation_topic
     --entity work     ->  path_duck_works      work, relation (rows where a work/product is source or target),
-                                               relation_topic (type = 'work')
+                                               citation, relation_topic (type = 'work')
 
 Serve ATTACHes both. Staging and the side outputs are read-only; the output is rebuilt from scratch on
 every run: written to `<out>.tmp` and renamed at the end, so a failure never leaves a half-built file
@@ -267,6 +267,11 @@ def build_relation(con: duckdb.DuckDBPyConnection, entity: str) -> None:
     con.execute(f"CREATE TABLE relation AS SELECT * FROM stg.relation WHERE {where}")
 
 
+# ---- citation ------------------------------------------------------------------------------
+def build_citation(con: duckdb.DuckDBPyConnection) -> None:
+    con.execute("CREATE TABLE citation AS SELECT * FROM stg.citation")
+
+
 # ---- topic / relation_topic ----------------------------------------------------------------
 def build_topic(con: duckdb.DuckDBPyConnection, created_at: str) -> None:
     """topic seeded from oa_topics_raw (attached as `oa`), in the shape of enrichment/topic_modelling/schema.py."""
@@ -436,9 +441,11 @@ def assemble(
         build_relation(con, entity)
         if entity == "project":
             build_topic(con, created_at)
+        else:
+            build_citation(con)
         build_relation_topic(con, entity, sides, shards, created_at)
 
-        tables = ["relation", "relation_topic"] + (["topic", "organization", "project"] if entity == "project" else ["work"])
+        tables = ["relation", "relation_topic"] + (["topic", "organization", "project"] if entity == "project" else ["work", "citation"])
         for table in tables:
             stats.setdefault(table, {})["rows"] = con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             logging.info(f"{table}: {stats[table]['rows']:,} rows")

@@ -63,6 +63,8 @@ def staging(tmp_path):
         con.execute(
             "INSERT INTO relation VALUES (?, ?, ?, ?, {'name': ?, 'type': 'x'}, NULL, NULL, NULL, NULL)", [s, st, t, tt, name]
         )
+    con.execute("CREATE TABLE citation (citing UBIGINT, cited UBIGINT)")
+    con.execute("INSERT INTO citation VALUES (?, ?)", [work_id(1), work_id(2)])
     con.close()
     return path
 
@@ -172,14 +174,16 @@ def test_no_work_rows_in_project_file_and_vice_versa(tmp_path, staging, enrich, 
     pout, wout = tmp_path / "projects.duckdb", tmp_path / "works.duckdb"
     run("project", staging, enrich, oa_topics, pout)
     run("work", staging, enrich, oa_topics, wout)
-    assert "work" not in tables(pout) and "project" not in tables(wout)
-    assert tables(wout) == {"work", "relation", "relation_topic"}  # topic + organization live in the projects file
+    assert not {"work", "citation"} & tables(pout) and "project" not in tables(wout)
+    assert tables(wout) == {"work", "relation", "citation", "relation_topic"}  # topic + organization live in the projects file
 
     # project file: project<->organization only; works file: everything a product touches
     prel = rows(pout, "SELECT sourceType, targetType FROM relation ORDER BY 1, 2")
     assert prel == [("project", "organization")] * 2
     wrel = rows(wout, "SELECT sourceType, targetType FROM relation ORDER BY 1, 2")
     assert wrel == [("product", "organization")] * 2 + [("project", "product")]
+
+    assert rows(wout, "SELECT citing, cited FROM citation") == [(work_id(1), work_id(2))]
 
     assert {r[0] for r in rows(pout, "SELECT DISTINCT type FROM relation_topic")} == {"project"}
     assert {r[0] for r in rows(wout, "SELECT DISTINCT type FROM relation_topic")} == {"work"}

@@ -17,6 +17,7 @@ Seed (tables copied from OpenAire staging v4, `openaire_dump.path_duck_staging_v
   - organization, project: whole
   - relation: cascaded to the kept works, and rows whose project or organization endpoint is missing from
     `project` / `organization` are dropped (logged)
+  - citation: only rows where both works are kept
   - work: only the `work_cap` best works, see below; `link_tier` SMALLINT (0 = project-linked, 1 = org-only) is kept
     on every work
 
@@ -43,7 +44,7 @@ Usage:
 --limit N implies `--variant limit`, which writes ONLY to the `core_v4_limit` paths, so a
 limit run can never overwrite a full run. The sample is a plain independent slice: the
 first N rows of project/work/organization each, plus all locally available relations
-(no FK-chasing). ROR and Cordis are still joined in full. _trim_works then runs exactly
+and citations (no FK-chasing). ROR and Cordis are still joined in full. _trim_works then runs exactly
 as in the full run, so a work with no matching relation is still dropped either way.
 
 Prerequisites:
@@ -158,7 +159,12 @@ REQUIRED_STAGING_COLUMNS = {
 def check_staging_columns(con: duckdb.DuckDBPyConnection, strict: bool, allow_missing: bool = False) -> list:
     """Checks the attached `openaire` staging for REQUIRED_STAGING_COLUMNS. With `strict` (the real full run) a missing
     column aborts with the rebuild command, unless `allow_missing`; otherwise it is a WARNING naming the skipped step.
-    Returns the missing (table, column) pairs."""
+    A missing `citation` table always aborts. Returns the missing (table, column) pairs."""
+    if not _has_column(con, "openaire", "citation", "citing"):
+        raise RuntimeError(
+            "the OpenAire staging v4 has no citation table. It was built before the table was added: rebuild it "
+            "(`python -m sources.dumps.openaire.staging`, rule stage_openaire_dump_v4)."
+        )
     missing = [tc for tc in REQUIRED_STAGING_COLUMNS if not _has_column(con, "openaire", *tc)]
     if not missing:
         return []
@@ -178,21 +184,23 @@ def check_staging_columns(con: duckdb.DuckDBPyConnection, strict: bool, allow_mi
 # Sources: whole OpenAire staging (full), or a plain independent slice (limit)
 # ---------------------------------------------------------------------------
 def _define_sources(con: duckdb.DuckDBPyConnection, limit: Optional[int]) -> None:
-    """Defines temp views _src_{organization,project,work,relation} that the seed reads."""
+    """Defines temp views _src_{organization,project,work,relation,citation} that the seed reads."""
     if not limit:
-        for table in ("organization", "project", "work", "relation"):
+        for table in ("organization", "project", "work", "relation", "citation"):
             con.execute(f"CREATE OR REPLACE TEMP VIEW _src_{table} AS SELECT * FROM openaire.{table}")
         return
 
-    # Plain independent slice, no FK-chasing: first N rows of each, plus all locally available relations.
+    # Plain independent slice, no FK-chasing: first N rows of each, plus all locally available relations and citations.
     for table in ("organization", "project", "work"):
         con.execute(f"CREATE OR REPLACE TEMP VIEW _src_{table} AS SELECT * FROM openaire.{table} LIMIT {limit}")
     con.execute("CREATE OR REPLACE TEMP VIEW _src_relation AS SELECT * FROM openaire.relation")
+    con.execute("CREATE OR REPLACE TEMP VIEW _src_citation AS SELECT * FROM openaire.citation")
     logging.info(
         f"LIMIT sample: {_one(con, 'SELECT count(*) FROM _src_project'):,} projects, "
         f"{_one(con, 'SELECT count(*) FROM _src_work'):,} works, "
         f"{_one(con, 'SELECT count(*) FROM _src_organization'):,} orgs, "
-        f"{_one(con, 'SELECT count(*) FROM _src_relation'):,} relations (unbounded)"
+        f"{_one(con, 'SELECT count(*) FROM _src_relation'):,} relations (unbounded), "
+        f"{_one(con, 'SELECT count(*) FROM _src_citation'):,} citations (unbounded)"
     )
 
 
@@ -316,7 +324,10 @@ def _seed(con: duckdb.DuckDBPyConnection, work_cap: int) -> Dict[str, Any]:
         f"""CREATE OR REPLACE TABLE relation AS
             SELECT * FROM _relation_cascade WHERE NOT (({no_project}) OR ({no_org}))"""
     )
-    for table in ("organization", "project", "work", "relation"):
+    con.execute("""CREATE OR REPLACE TABLE citation AS
+           SELECT * FROM _src_citation
+           WHERE citing IN (SELECT id FROM _work_keep) AND cited IN (SELECT id FROM _work_keep)""")
+    for table in ("organization", "project", "work", "relation", "citation"):
         logging.info(f"  {table}: {_one(con, f'SELECT count(*) FROM {table}'):,} rows")
     return stats
 
@@ -752,7 +763,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         type=int,
         default=None,
         metavar="N",
-        help="dev sample: first N rows each of project/work/organization, plus all locally available relations. "
+        help="dev sample: first N rows each of project/work/organization, plus all locally available relations and citations. "
         "Implies --variant limit; ROR/Cordis are still joined in full.",
     )
     parser.add_argument(

@@ -23,8 +23,8 @@ Tiers, in order, each only for organisations that still have no coordinates:
 
 Inputs (every database is attached READ_ONLY; nothing is written into them):
   OpenAire staging   default dumps.yaml openaire_dump.path_duck_staging_2 (organization, project, relation);
-                     the v4 staging works too (--staging-db). Without project.doi the DOI fallback of the
-                     project match is skipped (a v4 staging has it, staging_2 does not).
+                     the current staging works too (--staging-db). Without project.doi the DOI fallback of the
+                     project match is skipped (the current staging has it, staging_2 does not).
   ROR                dumps.yaml ror_dump.path_duck, table organizations
   Cordis             config cordis full_projects_no_pdfs (or $CORE_V4_CORDIS_DB, or --cordis-db)
   core_v2 (optional) pipelines.yaml core_v4.path_core_v2_geolocations / path_core_v2_institution_pic
@@ -617,7 +617,7 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]:
     )
     ap.add_argument(
         "--staging-db",
-        help="OpenAire staging (default: dumps.yaml openaire_dump.path_duck_staging_2; the v4 staging works too)",
+        help="OpenAire staging (default: dumps.yaml openaire_dump.path_duck_staging_2; the current staging works too)",
     )
     ap.add_argument("--ror-db", help="ROR duckdb (default: dumps.yaml ror_dump.path_duck)")
     ap.add_argument(

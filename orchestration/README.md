@@ -120,7 +120,8 @@ is not linked. @ToDo: This ll change after the refactor
 Enrichments then only process rows they have not done yet.
 
 **An enrichment from scratch:** delete its old results first. For `nllb` and `minorities` also delete `<name>/seen/<entity>`,
-otherwise the new result is empty, without an error. The path after `--forcerun` has to be absolute.
+otherwise each shard deletes its own part of it while other shards may be reading, which can crash them.
+The path after `--forcerun` has to be absolute.
 
 ```bash
 rm -r data/enrichment/core_v4/pillars/project

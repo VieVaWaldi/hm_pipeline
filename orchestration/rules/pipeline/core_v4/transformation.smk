@@ -1,8 +1,11 @@
 rule core_v4_transformation:
     input:
-        rules.stage_openaire_dump_v4.output,
+        rules.stage_openaire_dump.output,
         rules.load_ror_dump.output,
         "data/checkpoints/loading/cordis_full_projects_no_pdfs/mtime.cp",
+        # Placed by hand, nothing builds them.
+        CORE_V4_PATHS["core_v2_geolocations"],
+        CORE_V4_PATHS["core_v2_institution_pic"],
     output:
         CORE_V4_PATHS["staging"],
     params:

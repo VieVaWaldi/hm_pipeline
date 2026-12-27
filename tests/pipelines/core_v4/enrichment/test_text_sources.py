@@ -62,6 +62,17 @@ def test_nllb_coalesces_per_field(staging, tmp_path):
     assert got[project_id(2)] == "Sustainable inclusive cities Resilient urban planning for everyone."
 
 
+def test_shard_only_aggregates_its_own_translations(staging, tmp_path):
+    write_nllb(tmp_path, "project", [(project_id(i), "title", f"English {i}", "deu_Latn") for i in (1, 2, 3)])
+    whole = texts(staging, text_sql("project", ["title", "summary"], enrichment_dir=tmp_path))
+    sharded = {}
+    for shard in (Shard(0, 2), Shard(1, 2)):
+        sql = text_sql("project", ["title", "summary"], enrichment_dir=tmp_path, shard=shard)
+        assert shard.sql("id") in sql.split("GROUP BY id")[0]
+        sharded |= texts(staging, sql)
+    assert sharded == whole
+
+
 def test_refuses_incomplete_nllb(staging, tmp_path):
     with pytest.raises(NllbNotReadyError, match="allow-untranslated"):
         text_sql("project", ["title"], enrichment_dir=tmp_path)  # nothing at all

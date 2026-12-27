@@ -63,7 +63,7 @@ def test_citation_from_dump_to_staging(tmp_path, monkeypatch):
     _write(dump, "project_hasParticipant", [_relation("p1", "project", "o1", "organization", "hasParticipant", "participation")])
     _write(dump, "product_Cites", [_cites("w1", "w2"), _cites("w1", "dataset")])
     _write(dump, "product_Cites", [_cites("dataset", "w1")], part=1)
-    config = {"openaire_dump": {"path_raw": str(dump), "path_duck": str(raw), "path_duck_staging_v4": str(staging)}}
+    config = {"openaire_dump": {"path_raw": str(dump), "path_duck": str(raw), "path_duck_staging": str(staging)}}
     monkeypatch.setattr(loader, "get_dumps_paths", lambda: config)
     monkeypatch.setattr(openaire_staging, "get_dumps_paths", lambda: config)
 

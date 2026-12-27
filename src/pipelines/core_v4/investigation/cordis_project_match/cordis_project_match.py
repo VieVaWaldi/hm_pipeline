@@ -29,7 +29,7 @@ projects) but run it on SLURM, not on the login node:
   sbatch --partition=fat --cpus-per-task=8 --mem=32G --time=01:00:00 \\
     --wrap 'ENV=prod python src/pipelines/core_v4/investigation/cordis_project_match.py'
 
-Defaults: staging = dumps.yaml openaire_dump.path_duck_staging_v4 (the one with project.doi), Cordis =
+Defaults: staging = dumps.yaml openaire_dump.path_duck_staging (the one with project.doi), Cordis =
 the full_projects_no_pdfs query db. Override with --staging-db / --cordis-db. Writes
 cordis_project_match.json next to this file (override with --out).
 """
@@ -125,7 +125,7 @@ def build_tables(con):
         raise SystemExit(f"oa.project lacks {sorted(missing)}: is --staging-db an OpenAire staging database?")
     has_doi = "doi" in oa_cols
     if not has_doi:
-        print("**Warning:** oa.project has no `doi` column: the DOI rules match nothing (use the v4 staging).\n")
+        print("**Warning:** oa.project has no `doi` column: the DOI rules match nothing (use the current staging).\n")
     has_oid = "openaireId" in oa_cols
     OUT["meta"]["openaire_project_has_doi"] = has_doi
     OUT["meta"]["openaire_project_has_openaireId"] = has_oid
@@ -355,7 +355,7 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--out", default=str(Path(__file__).with_name("cordis_project_match.json")))
     ap.add_argument("--temp-dir", default=None, help="DuckDB spill dir (default: <hpc_root>/duckdb_tmp/cordis_match)")
-    ap.add_argument("--staging-db", help="OpenAire staging with project.doi (default: dumps.yaml path_duck_staging_v4)")
+    ap.add_argument("--staging-db", help="OpenAire staging with project.doi (default: dumps.yaml path_duck_staging)")
     ap.add_argument("--cordis-db", help="Cordis duckdb (default: the full_projects_no_pdfs query db)")
     args = ap.parse_args(argv)
 
@@ -365,7 +365,7 @@ def main(argv=None):
         from common.config.api_runner import get_query_settings
         from common.config.dumps import get_dumps_paths
 
-        staging_db = args.staging_db or get_dumps_paths()["openaire_dump"]["path_duck_staging_v4"]
+        staging_db = args.staging_db or get_dumps_paths()["openaire_dump"]["path_duck_staging"]
         cordis_db = args.cordis_db or get_query_settings()["cordis"].queries["full_projects_no_pdfs"].path_duck
 
     temp_dir = args.temp_dir

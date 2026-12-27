@@ -1,4 +1,5 @@
 import json
+import shutil
 
 import duckdb
 import pytest
@@ -55,6 +56,13 @@ def test_resume_skips_seen_rows(staging, tmp_path):
     assert hits(tmp_path, "work") == {work_id(2): ["Q8060"]}
     third = run(staging, tmp_path, "work")
     assert third["rows"] == 0 and SideOutput(tmp_path, "minorities", "work").is_complete()
+
+
+def test_deleted_results_are_redone(staging, tmp_path):
+    run(staging, tmp_path, "work")
+    shutil.rmtree(tmp_path / "minorities" / "work")
+    assert run(staging, tmp_path, "work")["rows"] == 3
+    assert hits(tmp_path, "work") == {work_id(2): ["Q8060"]}
 
 
 def test_dry_run_writes_nothing(staging, tmp_path):

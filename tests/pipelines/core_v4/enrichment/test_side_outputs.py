@@ -76,6 +76,12 @@ def test_done_ids_resume_anti_join(tmp_path):
     assert todo == [(4,), (5,)]
 
 
+def test_done_ids_are_limited_to_the_shard(tmp_path):
+    SideOutput(tmp_path, "dch", "work").write(dch_table([1, 2, 3, 4]))
+    done = SideOutput(tmp_path, "dch", "work", Shard(1, 2)).done_ids_sql()
+    assert sorted(duckdb.sql(done).fetchall()) == [(1,), (3,)]
+
+
 def test_empty_output_reads_with_schema(tmp_path):
     out = SideOutput(tmp_path, "minorities", "project")
     out.begin()

@@ -12,7 +12,8 @@ to run before both outputs carry a `_SUCCESS`. Phase 3 assemble applies "overwri
 A field is translated when its LID label is not eng_Latn, P(label) >= --min-prob, the text is at
 least 20 characters, and NLLB supports the language. Long texts are truncated (--max-chars).
 
-Resume: rows whose id already appears in nllb/seen are skipped. Parallel: --shard I/N.
+Resume: rows whose id already appears in nllb/seen are skipped. A shard without any part in nllb/<entity>
+starts over. Parallel: --shard I/N.
 Every `_SUCCESS` records the staging fingerprint.
 Needs a GPU node for real runs (compute nodes have no internet: run
 `python -m enrichment.nllb_translator.download` on the login node first).
@@ -151,7 +152,7 @@ def run_entity(
     seen_out = SideOutput(enrichment_dir, "nllb/seen", entity, shard=shard)
     if not dry_run:
         nllb_out.begin()
-        seen_out.begin()
+        seen_out.begin(reset=not nllb_out.own_parts())  # results deleted: redo the shard instead of skipping every row
     counters = {"rows": 0, "fields_seen": 0, "translated": 0}
     timings: Dict[str, float] = {}
     start = time.perf_counter()

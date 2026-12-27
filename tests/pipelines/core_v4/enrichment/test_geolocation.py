@@ -64,6 +64,12 @@ def test_default_budget_writes_nothing_and_is_not_complete(staging, tmp_path):
     assert fake.bodies == [] and out.parts() == [] and not out.is_complete()
 
 
+def test_limited_run_is_not_complete(staging, tmp_path):
+    out = SideOutput(tmp_path / "enrich", "geolocation", "organization")
+    run(staging, make(tmp_path, Fake(), budget=10), out, limit=1)
+    assert len(out.parts()) == 1 and not out.is_complete()
+
+
 def test_test_mode_writes_nothing(staging, tmp_path):
     out = SideOutput(tmp_path / "enrich", "geolocation", "organization")
     fake = Fake()

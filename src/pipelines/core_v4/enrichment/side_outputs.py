@@ -158,7 +158,7 @@ class SideOutput:
             return []
         return sorted(p for p in self.dir.iterdir() if _PART_RE.match(p.name))
 
-    def _own_parts(self) -> list:
+    def own_parts(self) -> list:
         """The parts this run's shard wrote: what a reset drops and what numbering continues."""
         own = []
         for p in self.parts():
@@ -190,11 +190,11 @@ class SideOutput:
         self.success_path.unlink(missing_ok=True)
         self._shard_marker(self.shard.index).unlink(missing_ok=True)
         if reset:
-            for part, _ in self._own_parts():
+            for part, _ in self.own_parts():
                 part.unlink()
 
     def _next_part_index(self) -> int:
-        return max((n for _, n in self._own_parts()), default=-1) + 1
+        return max((n for _, n in self.own_parts()), default=-1) + 1
 
     def write(self, data) -> Optional[Path]:
         """Appends one part file (pyarrow Table/RecordBatch or pandas DataFrame). Written to a tmp
@@ -259,11 +259,12 @@ class SideOutput:
         return con.sql(self.read_all_sql())
 
     def done_ids_sql(self, id_col: str = "id") -> str:
-        """SELECT DISTINCT <id_col> over the parts already written, for resume anti-joins:
+        """SELECT DISTINCT <id_col> of this shard over the parts already written, for resume anti-joins:
             ... WHERE NOT EXISTS (SELECT 1 FROM (<done_ids_sql>) d WHERE d.id = s.id)"""
         if not self.parts():
             return f"SELECT NULL::UBIGINT AS {id_col} WHERE false"
-        return f"SELECT DISTINCT {id_col} FROM read_parquet({_sql_str(self.glob)}, union_by_name=true)"
+        where = f" WHERE {self.shard.sql(id_col)}" if self.shard.sql(id_col) else ""
+        return f"SELECT DISTINCT {id_col} FROM read_parquet({_sql_str(self.glob)}, union_by_name=true){where}"
 
     def done_ids(self, con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyRelation:
         """The done-ids relation; anti-join with `rel.set_alias("d")` or use done_ids_sql()."""

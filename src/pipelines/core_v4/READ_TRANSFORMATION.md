@@ -6,7 +6,7 @@ Numbers marked "Phase 1" come from `investigation/phase1_measurements.py` (see `
 ## General
 
 `transformation.py` builds core_v4's staging duckdb (`config/pipelines.yaml`: `core_v4.path_duck_staging`, or
-`core_v4_limit.path_duck_staging_limit` for `--limit`) from OpenAire staging v4 (`openaire_dump.path_duck_staging_v4`),
+`core_v4_limit.path_duck_staging_limit` for `--limit`) from OpenAire staging (`openaire_dump.path_duck_staging`),
 ROR (`ror_dump.path_duck`) and Cordis (`full_projects_no_pdfs`). It follows core_v3
 (`../core_v3/READ_TRANSFORMATION.md`): the target is deleted (with a leftover `.wal`) and rebuilt from scratch on every run;
 sources are attached read-only. Persistent caches (`path_cache_dir`) and enrichment side outputs are never touched.
@@ -31,11 +31,11 @@ python -m pipelines.core_v4.transformation [--variant full|limit] [--staging-db 
                                            [--core-v2-geo PATH] [--core-v2-pic PATH] [--allow-missing-columns] [--mem-mb M] [--threads T]
 ```
 
-**Required staging columns.** The staging v4 input must have `project.doi` (the DOI fallback of the Cordis project match) and
+**Required staging columns.** The OpenAire staging input must have `project.doi` (the DOI fallback of the Cordis project match) and
 `work.countries` (country normalisation). An older staging built before those columns existed would lose both steps
 silently, so in the **full variant with the configured staging** a missing column aborts before anything is touched (the
 previous staging is left alone) with a message that points at the rebuild (`python -m sources.dumps.openaire.staging`,
-rule `stage_openaire_dump_v4`). `--allow-missing-columns` runs anyway. The limit variant and an explicit `--staging-db` stay
+rule `stage_openaire_dump`). `--allow-missing-columns` runs anyway. The limit variant and an explicit `--staging-db` stay
 tolerant (tests, ad-hoc runs) but log a WARNING naming each skipped step. A missing `citation` table always aborts.
 
 `--mem-mb` / `--threads` are the shared `common.database.duck.resources` flags. `--limit N` implies `--variant limit`; `--variant full`
@@ -43,7 +43,7 @@ together with `--limit` is rejected. `--variant limit` without `--limit` uses N 
 
 ## 1. Seed and work trim
 
-`organization`, `project`, `relation` and `citation` come from staging v4. `work` is never copied whole:
+`organization`, `project`, `relation` and `citation` come from the OpenAire staging. `work` is never copied whole:
 
 1. `_work_link`: one row per work that a relation points at. Tier 0 = `project -produces-> product`,
    tier 1 = `product -hasAuthorInstitution-> organization` (tier 0 wins when both). Works without a relation are not in it.
@@ -57,7 +57,7 @@ together with `--limit` is rejected. `--variant limit` without `--limit` uses N 
    `countries` normalised (`list_sort(list_distinct(norm_cc(...)))`, invalid codes dropped). **`link_tier SMALLINT`** is added as
    the last column: the tier of `_work_link` (0 = project-linked, 1 = org-only).
 5. `relation` = all project -> organization rows (hasParticipant), plus product-side rows only for kept works. Rows whose project
-   or organization endpoint is missing from `project` / `organization` are dropped too (staging v4 has such dangling references:
+   or organization endpoint is missing from `project` / `organization` are dropped too (the OpenAire staging has such dangling references:
    a project or organization that is referenced but was never harvested); the log prints how many rows lost the project, the
    organization, and how many rows in all (`result["seed"]["dangling_endpoints"]`). The final verification logs the number of
    relation rows that point at a dropped work and at a missing project / organization (both must be 0).
@@ -102,7 +102,7 @@ inside a matched project, the unit Phase 1 counted (480,133 of them).
 
 **(a) Project match.** `cordis.project.id_original = project.grantId`; for Cordis projects that found no OpenAire project that way,
 `norm_doi(cordis.project.doi) = norm_doi(project.doi)` (lower-cased, `https://doi.org/` prefix removed; `project.doi` exists in
-staging v4 only, the step is skipped with a warning when it is missing). A Cordis project can match several OpenAire projects
+the OpenAire staging, the step is skipped with a warning when it is missing). A Cordis project can match several OpenAire projects
 (9,250 do in Phase 1); the relation join in (c) picks the right pair.
 
 **(b) Org match inside matched projects.**
@@ -155,11 +155,12 @@ Applied after ROR and Cordis, **only where `geolocation IS NULL`**, setting `geo
 coordinates (no address columns). Two input files, both harvested from the old core_v2, both in the subdirectory
 `data/pile/core_v2_geolocation/` (prod: `/work/lu72hip/data/pile/core_v2_geolocation/`):
 
-| config key (both blocks) | file | CLI override | when missing |
+| config key (both blocks) | file | CLI override | when missing (run by hand) |
 |---|---|---|---|
 | `path_core_v2_geolocations` | `core_v2_geolocations.duckdb`, table `institution` | `--core-v2-geo PATH` | warning, the whole tier is skipped, the run continues |
 | `path_core_v2_institution_pic` | `core_v2_institution_pic.duckdb`, table `institution_pic` (a **separate** file, ATTACHed read-only) | `--core-v2-pic PATH` | warning, name + country only |
 
+Both are inputs of the Snakemake rule, so a Snakemake run doesn't start without them.
 (A stale copy at `data/pile/core_v2_geolocations.duckdb` is ignored.)
 
 Table `institution` (65,961 rows, all Cordis institutions, all with coordinates): `geolocation DOUBLE[]` is **`[lon, lat]`** and is
@@ -185,13 +186,10 @@ country only, 500 unknown): 45,000 usable pic rows, all resolving to an `institu
 
 ## 6. `--limit N` sample
 
-Writes only to `core_v4_limit.path_duck_staging_limit`. Steps:
-1. N projects, ordered by: grantId exists in Cordis, produces at least one work, id (hashes, so a fixed pseudo-random order).
-2. Their relations, the works they produce (if the work exists), plus org-only works of the orgs they touch, in id order, at most
-   5*N of them, so the trim has something to drop.
-3. Relations of the sampled projects and the product-side relations of the sampled works. Orgs = every organization those relations
-   point at. So no relation points at a missing project, work or org.
-4. Cap = `min(work_cap, max(3*N, produced + N))`: all produced works stay and about N org-only ones (both tiers are exercised).
+Writes only to `core_v4_limit.path_duck_staging_limit`. The sample is a plain slice: the first N rows each of project, work and
+organization, plus all relations and citations. The three slices are independent, so they rarely belong together. From there
+everything runs as in the full run, with the same `work_cap`: works without a relation and relations to rows outside the slice
+are dropped. Ending up with few or 0 works is normal.
 
 ROR and Cordis are joined in full (attached, never copied). The full-run tests cover everything else.
 
@@ -203,7 +201,7 @@ the required-column check (abort in the full variant, `--allow-missing-columns`,
 date (also with reversed insertion order), future dates nulled, relation cascade, country normalisation, rebuild from scratch, ROR
 `[lat, lng]`, PIC before name+country, name-only never matches, no match without country, relation columns only on existing
 relations, DOI fallback, addresses only on matched orgs, Cordis coordinates only when geolocation was NULL, institution choice, the
-org-level PIC pass, the core_v2 tier (PIC first, digits only, standard/unambiguous PICs only via the flag columns, name fallback for institutions without a usable PIC, no or incomplete pic file, missing geolocations file, config keys and CLI overrides), the limit sample (FK check) and that a limit run never writes to the full path.
+org-level PIC pass, the core_v2 tier (PIC first, digits only, standard/unambiguous PICs only via the flag columns, name fallback for institutions without a usable PIC, no or incomplete pic file, missing files, config keys and CLI overrides), the limit sample (plain slice, 0 works possible) and that a limit run never writes to the full path.
 
 ## Not done / open
 

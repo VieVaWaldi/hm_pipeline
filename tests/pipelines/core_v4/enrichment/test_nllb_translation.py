@@ -1,4 +1,5 @@
 import json
+import shutil
 
 import duckdb
 import pyarrow as pa
@@ -126,6 +127,22 @@ def test_shards_partition_the_work(staging, tmp_path):
         total += run_entity(staging, "project", ["title", "summary"], FakeLid(), FakeTranslator(), str(edir), shard=Shard(i, 2))["rows"]
     assert total == 3
     assert SideOutput(edir, "nllb/seen", "project").is_complete()  # both shards finished -> _SUCCESS
+
+
+def test_deleted_results_are_redone_per_shard(staging, tmp_path):
+    def run_shard(i):
+        return run_entity(staging, "project", ["title", "summary"], FakeLid(), FakeTranslator(), str(tmp_path), shard=Shard(i, 2))
+
+    def translated_ids():
+        return set(duckdb.sql(f"SELECT id FROM ({SideOutput(tmp_path, 'nllb', 'project').read_all_sql()})").fetchall())
+
+    first, expected = [run_shard(0), run_shard(1)], translated_ids()
+    shutil.rmtree(tmp_path / "nllb" / "project")
+    other_seen = SideOutput(tmp_path, "nllb/seen", "project", Shard(1, 2)).own_parts()
+    assert run_shard(0) == first[0]
+    assert SideOutput(tmp_path, "nllb/seen", "project", Shard(1, 2)).own_parts() == other_seen != []
+    assert run_shard(1) == first[1]
+    assert translated_ids() == expected != set()
 
 
 def test_runaway_translation_is_dropped():

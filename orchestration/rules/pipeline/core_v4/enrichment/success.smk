@@ -25,6 +25,5 @@ rule core_v4_success:
             CORE_V4_PATHS["enrichment_dir"],
             wildcards.name,
             wildcards.entity,
-            tier=None,
             shard_count=len(input),
         )

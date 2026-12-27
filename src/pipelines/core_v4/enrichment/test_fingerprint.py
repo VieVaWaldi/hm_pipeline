@@ -1,7 +1,7 @@
 import duckdb
 import pytest
 
-from pipelines.core_v4.enrichment.fingerprint import StagingTierError, combine, describe, same, staging_stamp
+from pipelines.core_v4.enrichment.fingerprint import describe, same, staging_stamp
 from pipelines.core_v4.enrichment.fixtures import make_staging_fixture
 
 
@@ -28,26 +28,12 @@ def test_same_count_different_ids_differ(con):
     assert after["n"] == before["n"] and not same(before, after)
 
 
-def test_tier_stamps_partition_and_combine_to_the_whole(con):
-    t0, t1, whole = staging_stamp(con, "work", 0), staging_stamp(con, "work", 1), staging_stamp(con, "work")
-    assert (t0["n"], t1["n"]) == (2, 2)
-    assert combine(t0, t1) == whole
-    assert combine(t0, None) is None
-
-
-def test_attached_catalog_and_errors(con, tmp_path):
-    path = tmp_path / "staging.duckdb"
+def test_attached_catalog(con, tmp_path):
+    direct = staging_stamp(con, "work")
     con.close()
     other = duckdb.connect()
-    other.execute(f"ATTACH '{path}' AS stg (READ_ONLY)")
-    assert staging_stamp(other, "work", 0, "stg")["n"] == 2
-    with pytest.raises(StagingTierError, match="only applies to works"):
-        staging_stamp(other, "project", 0, "stg")
-    other.close()
-    plain = duckdb.connect(str(path))
-    plain.execute("ALTER TABLE work DROP COLUMN link_tier")
-    with pytest.raises(StagingTierError, match="link_tier"):
-        staging_stamp(plain, "work", 0)
+    other.execute(f"ATTACH '{tmp_path / 'staging.duckdb'}' AS stg (READ_ONLY)")
+    assert staging_stamp(other, "work", "stg") == direct
 
 
 def test_same_and_describe():

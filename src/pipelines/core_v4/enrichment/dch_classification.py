@@ -49,19 +49,18 @@ def run(
     dry_run: bool = False,
     allow_untranslated: bool = False,
     chunk_rows: int = CHUNK_ROWS,
-    tier: Optional[int] = None,
 ) -> int:
     """Classifies every not-yet-done row of `entity` (this shard's). `classifier` is anything with
     enrich(list[str]) -> list[float]. Returns the number of rows classified in this call."""
-    stamp = staging_stamp(con, entity, tier)
-    out = SideOutput(enrichment_dir, "dch", entity, shard=shard, tier=tier)
+    stamp = staging_stamp(con, entity)
+    out = SideOutput(enrichment_dir, "dch", entity, shard=shard)
     if not dry_run:
         out.begin()
     done_sql = None if dry_run else out.done_ids_sql()
     total, n_ch, t0 = 0, 0, time.time()
     for batch in text_batches(
         con, entity, DCH_FIELDS[entity], batch_size=chunk_rows, enrichment_dir=enrichment_dir,
-        allow_untranslated=allow_untranslated, shard=shard, exclude_ids_sql=done_sql, limit=limit, tier=tier,
+        allow_untranslated=allow_untranslated, shard=shard, exclude_ids_sql=done_sql, limit=limit,
     ):
         probs = classifier.enrich(batch.column("full_text").to_pylist())
         is_ch = [p >= THRESHOLD for p in probs]
@@ -95,7 +94,7 @@ def main() -> None:
     try:
         for entity in r.entities:
             run(con, classifier, entity, r.enrichment_dir, shard=r.shard, limit=r.limit, dry_run=r.dry_run,
-                allow_untranslated=args.allow_untranslated, chunk_rows=args.chunk_rows, tier=r.tier)
+                allow_untranslated=args.allow_untranslated, chunk_rows=args.chunk_rows)
     finally:
         con.close()
 

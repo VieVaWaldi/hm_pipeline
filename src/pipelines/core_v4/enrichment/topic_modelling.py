@@ -124,19 +124,18 @@ def run(
     dry_run: bool = False,
     allow_untranslated: bool = False,
     batch_rows: int = BATCH_ROWS,
-    tier: Optional[int] = None,
 ) -> int:
     """Classifies every not-yet-done row of `entity` (this shard's) and writes one part per batch.
     Returns the number of rows classified in this call."""
-    stamp = staging_stamp(con, entity, tier)
-    out = SideOutput(enrichment_dir, "topics", entity, shard=shard, tier=tier)
+    stamp = staging_stamp(con, entity)
+    out = SideOutput(enrichment_dir, "topics", entity, shard=shard)
     if not dry_run:
         out.begin()
     done_sql = None if dry_run else out.done_ids_sql()
     total, t0 = 0, time.time()
     for batch in text_batches(
         con, entity, TOPIC_FIELDS[entity], batch_size=batch_rows, enrichment_dir=enrichment_dir,
-        allow_untranslated=allow_untranslated, shard=shard, exclude_ids_sql=done_sql, limit=limit, tier=tier,
+        allow_untranslated=allow_untranslated, shard=shard, exclude_ids_sql=done_sql, limit=limit,
     ):
         ids = batch.column("id").to_numpy()
         texts = batch.column("full_text").to_pylist()
@@ -179,7 +178,7 @@ def main() -> None:
             for entity in r.entities:
                 logging.info(f"=== topics: {entity} (shard {r.shard}) ===")
                 run(con, entity, r.enrichment_dir, score, shard=r.shard, limit=r.limit, dry_run=r.dry_run,
-                    allow_untranslated=args.allow_untranslated, tier=r.tier)
+                    allow_untranslated=args.allow_untranslated)
         finally:
             if executor:
                 executor.shutdown()

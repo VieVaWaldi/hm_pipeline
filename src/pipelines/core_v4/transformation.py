@@ -18,7 +18,7 @@ Seed (tables copied from OpenAire staging v4, `openaire_dump.path_duck_staging_v
   - relation: cascaded to the kept works, and rows whose project or organization endpoint is missing from
     `project` / `organization` are dropped (logged)
   - work: only the `work_cap` best works, see below; `link_tier` SMALLINT (0 = project-linked, 1 = org-only) is kept
-    on every work, so the enrichments can run tier 0 first (`--tier 0`) and assemble can build a tier-0 file
+    on every work
 
 Work trim: tier 0 = produced by a project (relation project-produces->product), tier 1 =
 authored by an organization (product-hasAuthorInstitution->organization); works with

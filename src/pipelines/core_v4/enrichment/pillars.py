@@ -79,10 +79,9 @@ def run_entity(
     dry_run: bool = False,
     allow_untranslated: bool = False,
     batch_size: int = 100_000,
-    tier: Optional[int] = None,
 ) -> Dict[str, object]:
     cfg = cfg or load_config()
-    stamp = staging_stamp(con, entity, tier)
+    stamp = staging_stamp(con, entity)
     query = pillars_sql(
         entity,
         cfg,
@@ -93,10 +92,9 @@ def run_entity(
             allow_untranslated=allow_untranslated,
             shard=shard,
             limit=limit,
-            tier=tier,
         ),
     )
-    out = SideOutput(enrichment_dir, "pillars", entity, shard=shard, tier=tier)
+    out = SideOutput(enrichment_dir, "pillars", entity, shard=shard)
     if not dry_run:
         out.begin(reset=True)
 
@@ -124,7 +122,7 @@ def run_entity(
         logging.warning(f"[{entity}] FLAG: pillar '{name}' matches {rates[name]:.1%} of rows (> {cfg['flag_above']:.0%}); review the stems in pillars.yaml")
     result = {"rows": total, "rows_any": any_pillar, "counts": dict(zip(PILLARS, per_pillar)), "rates": rates, "flagged": flagged}
     if not dry_run:
-        (out.dir / f"_match_rates-{out.tag}{shard.index}.json").write_text(json.dumps(result, indent=1))
+        (out.dir / f"_match_rates-{shard.index}.json").write_text(json.dumps(result, indent=1))
         if limit is None:
             out.finish(stamp)
     return result
@@ -148,7 +146,6 @@ def main() -> None:
             dry_run=cfg.dry_run,
             allow_untranslated=args.allow_untranslated,
             batch_size=args.batch_size,
-            tier=cfg.tier,
         )
 
 

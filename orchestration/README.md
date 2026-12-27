@@ -1,130 +1,139 @@
 # Orchestration
 
-This pipeline is controlled with Snakemake.
-Rule files mirror where the code they invoke lives.
+Snakemake runs the pipeline. You ask for a target, Snakemake looks at which files are missing or outdated and runs only the
+rules needed to build them.
 
 ```
 orchestration/
-├── Snakefile                       # entry point
-├── rules/
-│   ├── api_runner/                 # ↔ src/sources/apis/
-│   │   ├── extract.smk             # incremental extraction
-│   │   └── load.smk                # incremental loading into duckdb
-│   ├── dumps.smk                   # ↔ src/sources/dumps/
-│   ├── external/                   # ↔ src/sources/external/
-│   │   └── meta_heritage.smk
-│   └── pipeline/                   # ↔ pipeline-level code
-│       ├── core_v3/
-│       │   ├── merge.smk           # transformation -> core_v3_staging.duckdb (+ shared CORE_V3_* resources)
-│       │   └── enrichment.smk
-│       └── core_v4/
-│           ├── merge.smk           # transformation -> core_v4_staging.duckdb
-│           ├── enrichment.smk      # side-parquet enrichments + `_SUCCESS` finalize
-│           └── assemble.smk        # assemble --entity project|work, reports
-└── profiles/slurm/                 # SLURM executor config for HPC runs
+├── Snakefile                  # settings and current default target
+├── profiles/slurm/            # settings for runs on Draco w/ Slurm
+└── rules/
+    ├── api_runner/            # extract and load for API sources (arxiv, cordis, coreac)
+    ├── dumps/                 # one file per dump (openaire, ror, minorities, oa_topics)
+    ├── external/              # other (meta_heritage)
+    ├── reports.smk            # one report per duckdb
+    └── pipeline/core_v4/
+        ├── core_v4.smk        # starting point and the targets
+        ├── common.smk         # all --config options, file paths
+        ├── transformation.smk # core_v4 snake logic
+        ├── enrichment/        # one file per enrichment
+        └── assemble.smk       # ... might remove ?
 ```
 
-## Running
+## Run it
 
-All commands below are run from the repo `root` with `-s orchestration/Snakefile`).
+Always from the repo root. Add `-n` for a dry run, it only shows what would run.
 
-Locally:
-```
-ENV=dev uv run snakemake -s orchestration/Snakefile --cores 4 core_v4
-```
+```bash
+# Laptop: small sample, without the enrichments that need a GPU
+ENV=dev uv run snakemake -s orchestration/Snakefile --cores 8 core_v4 --config limit=500 skip=nllb,dch
 
-On the HPC:
-```
+# HPC: Snakemake submits every step as a Slurm job
 ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm core_v4
 ```
 
-Smoke test:
-```
-# Use --config limit=500
-```
+## Core_v4
 
-...```bash
-...uv run python -m common.report.generate_reports
-...```
+Currently, the latest pipeline version.
 
+### Targets
 
-### Rule core_v4_raw
+Running a target also runs everything it depends on, if work needs to be done.
 
-`core_v4_raw` extracts and loads all relevant sources into duckdb ready format for core_v4.
-`reports` will be creates for all sources.
-
-* no inputs, maybe use --forcerun?
-
-### Rule core_v4
-
-`core_v4` transforms, enriches and thereby creates the finished core_v4 model.
-In case source files are missing, snakemake will process the dependencies.
-`reports` will be creates for all sources and core_v4.
-
-* We split works and projects (projects gets orgs etc)
-* 4.1 is_english flag only for works
-* 4.2 maybe ll be nllb for works
-
-### Rule core_v4_serve
-
-`core_v4` transforms, enriches and thereby creates the finished core_v4 model.
-In case source files are missing, snakemake will process the dependencies.
-`reports` will be creates for all sources and core_v4.
-
-.... fix after refactor:
-
-## The core_v4 WIP WIP WIP WIP WIP
-
-`core_v4_projects`
-`core_v4_works_linked`
-`core_v4_works` and 
-`core_v4` (all of them) run the core_v4 chain: 
-staging (transformation) -> enrichments -> assemble -> reports. 
-
-```
-core_v4_projects:  staging -> {nllb -> topics -> theme, minorities, pillars, dch}(project), {regions, geolocation}(organization)
-                   -> assemble --entity project -> reports/pipelines/core_v4/{staging,projects}.md
-core_v4_works_linked: staging -> {nllb -> topics -> theme, minorities, pillars, dch}(work, --tier 0: the project-linked works, ~5M)
-                   -> assemble --entity work --tier 0 -> reports/pipelines/core_v4/{staging,works_linked}.md
-core_v4_works:     core_v4_works_linked, then the same for tier 1 (the org-only works, ~45M)
-                   -> assemble --entity work -> reports/pipelines/core_v4/{staging,works_linked,works}.md
-```
-
-* @TODO whats ancient?
-
-Config keys (`--config key=value ...`), all optional:
-
-| key | effect |
+| target | what it does |
 |---|---|
-| `limit=N` | switch the whole DAG to the `core_v4_limit` variant; N goes to the transformation as `--limit`. It is a rule param, so changing N reruns the transformation and everything after it |
-| `work_cap=N` | transformation `--work-cap N` |
-| `skip=nllb,dch` | leave these enrichments out (names: nllb, topics, theme, minorities, pillars, dch, regions, geolocation); assemble gets `--skip`; text enrichments get `--allow-untranslated` when nllb is skipped; skipping topics also skips theme |
-| `geolocation_max_requests=N` | Mapbox budget; geolocation is only part of the DAG when N > 0 (default: off) |
-| `geolocation_permanent=true` | send `--permanent` (billed, $5/1,000). Default is temporary geocoding (free tier) |
-| `shards=N`, `shards_<name>=N` | override the shard count of every / one enrichment (theme, regions, geolocation are always 1) |
-| `shards_<name>_t0=N`, `shards_<name>_t1=N` | the same for the tier-0 / tier-1 works unit only (e.g. `shards_nllb_t1=24`) |
+| `core_v4_raw_extraction` | downloads the sources |
+| `core_v4_raw_loading` | loads every source into its own duckdb |
+| `core_v4` | builds & enriches projects and works duckdbs from the sources |
+| `core_v4_all` | `core_v4_raw_loading` and `core_v4`, the default |
 
-Enabling geolocation (runs last in the projects chain, single process, spends the Mapbox budget; cached answers are free):
+* Missing sources are built automatically, so `core_v4` alone is enough on an empty machine.
+* All targets except the extraction also write reports to `reports/`.
+* Any rule can be a target too, for example `core_v4_assemble_projects` for projects only.
+* Serving is not a rule yet, see [EXPORT_README.md](../src/pipelines/core_v4/serving/EXPORT_README.md).
+
+**Checklist:**
+* [ ] Download and place `oa_topics` CSV
+* [ ] Download and place OpenAIRE `.tar` files, because its download rule only unpacks them.
+* [ ] Download NLLB model
+* [ ] Copy trained BERT model from [heritage_ml](https://github.com/VieVaWaldi/heritage_ml)
+
+### How core_v4 is built
+
+```mermaid
+flowchart TD
+    openaire[OpenAIRE] --> transformation
+    ror[ROR] --> transformation
+    cordis[Cordis] --> transformation
+    transformation[transformation: merge the sources] --> nllb[nllb: translate to English]
+    transformation --> regions[regions, geolocation: organizations only]
+    nllb --> topics --> theme
+    nllb --> minorities
+    nllb --> pillars
+    nllb --> dch
+    theme --> assemble
+    minorities --> assemble
+    pillars --> assemble
+    dch --> assemble
+    regions --> assemble
+    assemble --> projects[(projects duckdb)]
+    assemble --> works[(works duckdb)]
+```
+
+* Projects and works go through the same steps, projects first.
+* Enrichments run in parallel shards and write parquet files. When all shards of one are done, it gets a `_SUCCESS` file.
+
+The exact graph of all rules, as Snakemake sees it:
 
 ```bash
-ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestration/profiles/slurm \
-    core_v4_projects --config geolocation_max_requests=20000
+uv run snakemake core_v4 -s orchestration/Snakefile --rulegraph | dot -Tpng > dag.png
 ```
 
-If the budget runs out the CLI writes no `_SUCCESS`, the job fails with a missing-output error and assemble does not
-run; rerun with a larger number. Without `geolocation_max_requests`, assemble is called with `--skip geolocation`.
+### Options
 
-Shard counts and GPU resources are in `rules/pipeline/core_v4/enrichment.smk` (`_CORE_V4_DEFAULT_SHARDS`). NLLB is sized from
-the measured numbers (`src/enrichment/nllb_translator/README.md`: 1.3B distilled, CTranslate2 float16, beam 1, 13.3k source
-tokens/s, 10.1 GB VRAM, 421 works/s end to end, ~37 A100-hours for 50M works): `gpu-test`, `gres=gpu:1`, **no `a100_80gb`
-constraint** (10 GB is enough; DCH keeps its own 80 GB constraint), projects 4 shards x 6 h, works tier 0 6 shards x 4 h,
-works tier 1 16 shards x 6 h, each about 3x the expected time so a slower card or longer texts still fit under the 12 h limit
-(a timed-out shard resumes). The model is read from `data/models/nllb` through the download guard; compute nodes have no
-internet, so download it once on the login node (`uv run python -m enrichment.nllb_translator.download`) before the first
-GPU job, the rule sets `HF_HUB_OFFLINE=1`. The other numbers are still provisional.
+Added as `--config key=value key=value`. The full list is in [common.smk](rules/pipeline/core_v4/common.smk).
 
-### Sentinels
+| option | effect |
+|---|---|
+| `limit=500` | sample of 500 projects, works and organizations, written to separate `_limit` files |
+| `skip=nllb,dch` | leaves out these GPU enrichments |
+| `geolocation_max_requests=20000` | turns geolocation on, with this Mapbox budget. It costs money, so it is off by default. |
 
-@ToDo
-* we removed that but might to have a section for them here uff
+With `limit` it is normal to end up with no works: works without a link to a project or organization are dropped, and the sample
+is not linked. @ToDo: This ll change after the refactor
 
+### Run something again
+
+**A source:** Snakemake cannot know that new data is available online, so you have to ask for it.
+
+```bash
+... core_v4_raw_loading --forcerun extract_source      # API sources, continues from the last date
+... core_v4_raw_loading --forcerun load_openaire_dump  # after replacing the files of a dump
+```
+
+**A step after a code change:** Snakemake does not notice changes in `src/`. Everything that depends on the step runs again too.
+
+```bash
+... core_v4 --forcerun core_v4_transformation
+```
+
+Enrichments then only process rows they have not done yet.
+
+**An enrichment from scratch:** delete its old results first. For `nllb` and `minorities` also delete `<name>/seen/<entity>`,
+otherwise the new result is empty, without an error. The path after `--forcerun` has to be absolute.
+
+```bash
+rm -r data/enrichment/core_v4/pillars/project
+... core_v4 --forcerun $PWD/data/enrichment/core_v4/pillars/project/_SUCCESS
+```
+
+On Draco `data/` is under `/work/lu72hip` instead of the repo.
+
+**Without the Slurm profile** on Draco, add `--rerun-triggers mtime params input software-env`. Otherwise a changed rule text is
+enough to rebuild the 370 GB OpenAIRE staging.
+
+### Words you will see in the rules
+
+* `ancient(file)`: the file must exist, but a newer version of it does not trigger a rerun. Used for things that only set the order.
+* `temp(file)`: Snakemake deletes the file once nothing needs it any more.
+* `localrule`: runs where Snakemake itself runs, not as a Slurm job.

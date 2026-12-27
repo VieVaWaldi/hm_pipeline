@@ -82,4 +82,4 @@ Notes:
 
 ## Tests
 
-`ENV=dev uv run python -m pytest src/pipelines/core_v4/test_assemble.py` (tiny tmp-dir staging + fake side outputs; no GPU, no network).
+`ENV=dev uv run pytest tests/pipelines/core_v4/test_assemble.py` (tiny tmp-dir staging + fake side outputs; no GPU, no network).

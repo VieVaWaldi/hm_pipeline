@@ -4,7 +4,7 @@ import duckdb
 import pytest
 
 from enrichment.minority_matching.matcher import Group, Rules
-from pipelines.core_v4.enrichment.fixtures import make_staging_fixture, project_id, work_id
+from tests.pipelines.core_v4.staging_fixture import make_staging_fixture, project_id, work_id
 from pipelines.core_v4.enrichment.minorities import run_entity
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 

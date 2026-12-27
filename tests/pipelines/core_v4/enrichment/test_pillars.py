@@ -3,7 +3,7 @@ import json
 import duckdb
 import pytest
 
-from pipelines.core_v4.enrichment.fixtures import make_staging_fixture, project_id, work_id
+from tests.pipelines.core_v4.staging_fixture import make_staging_fixture, project_id, work_id
 from pipelines.core_v4.enrichment.pillars import load_config, pillars_sql, run_entity, stem_regex
 from pipelines.core_v4.enrichment.side_outputs import PILLARS, Shard, SideOutput
 

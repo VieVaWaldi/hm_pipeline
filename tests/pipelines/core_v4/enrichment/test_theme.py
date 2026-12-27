@@ -75,7 +75,7 @@ def test_themes_yaml_matches_brief():
 
 def test_staging_catalog_gives_the_stamp(env, tmp_path):
     from pipelines.core_v4.enrichment.fingerprint import staging_stamp
-    from pipelines.core_v4.enrichment.fixtures import make_staging_fixture, work_id
+    from tests.pipelines.core_v4.staging_fixture import make_staging_fixture, work_id
 
     con, edir, csv, themes = env
     stg = make_staging_fixture(tmp_path / "stg.duckdb")

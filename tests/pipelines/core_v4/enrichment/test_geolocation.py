@@ -4,7 +4,7 @@ import duckdb
 import pytest
 
 from enrichment.geolocation.geocoder import GeolocationEnricher
-from pipelines.core_v4.enrichment.fixtures import make_staging_fixture
+from tests.pipelines.core_v4.staging_fixture import make_staging_fixture
 from pipelines.core_v4.enrichment.geolocation import candidates_sql, estimate, run
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 from common.countries import register_country_macro

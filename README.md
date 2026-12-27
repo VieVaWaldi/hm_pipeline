@@ -41,6 +41,19 @@ ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestr
 uv run python -m common.report.generate_reports
 ```
 
+## Tests
+
+```bash
+# Run all tests
+ENV=dev uv run pytest
+
+# Run the tests of one part
+ENV=dev uv run pytest tests/pipelines/core_v4/enrichment
+```
+
+A test lives at the same path as its code, under `tests/`: `src/pipelines/core_v4/assemble.py` is tested by
+`tests/pipelines/core_v4/test_assemble.py`.
+
 ## Prepare Enrichment Models
 
 ```bash
@@ -80,7 +93,7 @@ src/
 └── enrichment/       # reusable ML capabilities (llm, ocr, geolocation, science_classification, topic_modelling, crossref)
 data/                 # pile/, checkpoints/ (cordis only), logs/, models/
 reports/              # generated markdown data-profile reports, see src/common/report/
-tests/
+tests/                # mirrors src/
 
 On Prod data/ lives in /work/.../
 ```

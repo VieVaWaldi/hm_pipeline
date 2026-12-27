@@ -93,6 +93,5 @@ SQL: `register_country_macro(con)` gives `norm_cc(c)`), built from Phase 1's `CO
 - `fingerprint.py`: `staging_stamp`, `same`
 - `text_sources.py`: `text_sql`, `text_batches`, `open_staging`, NLLB gate
 - `cli.py`: shared flags and path resolution
-- `fixtures.py`: tiny synthetic staging fixture for tests (no real staging sample exists locally)
 
-Tests: `ENV=dev uv run python -m pytest src/pipelines/core_v4/enrichment tests/test_countries.py`
+Tests: `ENV=dev uv run pytest tests/pipelines/core_v4/enrichment`

@@ -4,7 +4,7 @@ import duckdb
 import pytest
 
 from common.countries import VALID_CODES
-from pipelines.core_v4.enrichment.fixtures import make_staging_fixture
+from tests.pipelines.core_v4.staging_fixture import make_staging_fixture
 from pipelines.core_v4.enrichment.regions import COUNTRY_REGIONS_CSV, run
 from pipelines.core_v4.enrichment.side_outputs import SideOutput
 

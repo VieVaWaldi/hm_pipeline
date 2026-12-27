@@ -2,7 +2,7 @@ import duckdb
 import pytest
 
 from pipelines.core_v4.enrichment.fingerprint import describe, same, staging_stamp
-from pipelines.core_v4.enrichment.fixtures import make_staging_fixture
+from tests.pipelines.core_v4.staging_fixture import make_staging_fixture
 
 
 @pytest.fixture

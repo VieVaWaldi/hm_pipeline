@@ -100,6 +100,6 @@ geolocation step in one process (the CLI refuses `--shard`).
 
 ## Tests
 
-HTTP is mocked everywhere (`test_geocoder.py`, `pipelines/core_v4/enrichment/test_geolocation.py`).
+HTTP is mocked everywhere (`tests/enrichment/geolocation/test_geocoder.py`, `tests/pipelines/core_v4/enrichment/test_geolocation.py`).
 `test_live_smoke` (at most 20 queries) only runs with `MAPBOX_LIVE_OK=1` and `API_KEY_MAPBOX` set;
 it spends real money, so get the owner's OK first.

@@ -17,15 +17,12 @@ from datetime import datetime
 from pathlib import Path
 
 from common.database.duck.create_connection import create_duck_connection
+from common.database.duck.resources import DEFAULT_MEM_MB, add_resource_args, apply_duckdb_limits
 from common.file_handling.file_utils import ensure_path_exists
 from common.sanitizers.duck_macros import register_sanitizer_macros
 from common.config.dumps import get_dumps_paths
 from common.log.logger import setup_logging
 from common.log.timer import log_run_time
-
-# Headroom kept below the job's total mem_mb (SLURM resources: block) for
-# the OS/process overhead outside DuckDB's own buffer manager.
-DUCKDB_MEM_HEADROOM_MB = 40_000
 
 
 def _log_table(con, table: str, start: datetime) -> None:
@@ -181,7 +178,7 @@ def stage_citation(con) -> None:
     logging.info(f"citation rows in raw: {raw_count:,}")
 
 
-def run_staging(mem_mb: int = 200_000, threads: int = 32):
+def run_staging(mem_mb: int = DEFAULT_MEM_MB, threads: int = 32):
     config = get_dumps_paths()["openaire_dump"]
     raw_db = Path(config["path_duck"])
     staging_db = Path(config["path_duck_staging"])
@@ -199,8 +196,7 @@ def run_staging(mem_mb: int = 200_000, threads: int = 32):
     logging.info(f"Target: {staging_db}")
 
     con = create_duck_connection(str(staging_db))
-    con.execute(f"SET memory_limit='{mem_mb - DUCKDB_MEM_HEADROOM_MB}MB'")
-    con.execute(f"SET threads={threads}")
+    apply_duckdb_limits(con, mem_mb, threads)
     con.execute(f"ATTACH '{raw_db}' AS raw (READ_ONLY)")
     register_sanitizer_macros(con)
 
@@ -218,15 +214,7 @@ def run_staging(mem_mb: int = 200_000, threads: int = 32):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="OpenAIRE Staging")
-    parser.add_argument(
-        "--mem-mb",
-        type=int,
-        default=200_000,
-        help="Total memory available to this job (matches the SLURM resources: "
-        "mem_mb in orchestration/rules/dumps/openaire.smk). DuckDB's own memory_limit is "
-        "set to this minus DUCKDB_MEM_HEADROOM_MB.",
-    )
-    parser.add_argument("--threads", type=int, default=32)
+    add_resource_args(parser, default_threads=32)
     args = parser.parse_args()
 
     setup_logging("staging", "openaire")

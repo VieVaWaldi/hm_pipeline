@@ -9,7 +9,6 @@ This document explains the source data schema as available in this dump.
 
 ---
 
-**TODO — not yet explored.** This dump has been pulled but not schema-checked against
-[v10.6.0](../v10.6.0_2025-12-01/1_SCHEMA.md). Confirm entity list, row counts, and whether
-the v10.6.0 schema/loading notes still apply before pointing core_v4 extraction at this
-version.
+The fields and types we load are in [schema.py](../../schema.py). If the loader stops because the fields
+changed, compare the fields it names with the new dump, update `schema.py` (and `staging.py` if it uses them),
+then load again.

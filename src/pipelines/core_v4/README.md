@@ -75,7 +75,6 @@ participants).
 | Source | Report |
 |---|---|
 | OpenAire raw | `reports/sources/dumps/openaire_dump_2026_06_05.md` |
-| OpenAire staging (v3, read by core_v3) | `reports/sources/dumps/openaire_dump_staging_2_2026_06_05.md` |
 | OpenAire staging (adds `work.countries`) | `reports/sources/dumps/openaire_dump_staging_2026_06_05.md` |
 | ROR | `reports/sources/dumps/ror_dump_2026_08_03.md` |
 | Cordis | `reports/sources/apis/cordis/full_projects_no_pdfs.md` |

@@ -1,5 +1,5 @@
-# DuckDB ignores the Slurm memory limit and would be OOM-killed.
-# So load and stage pass their memory and threads on explicitly.
+# DuckDB ignores the Slurm limits and would be OOM-killed. So both rules pass their threads on, and stage
+# also its memory. The load has a fixed DuckDB limit far below its mem_mb, see DUCKDB_MEMORY_LIMIT in loader.py.
 
 
 rule download_openaire_dump:
@@ -25,13 +25,13 @@ rule load_openaire_dump:
     output:
         DUMP_PATHS["openaire_dump"]["path_duck"],
     resources:
-        mem_mb=200000,
-        runtime=4320,
+        mem_mb=1000000,
+        runtime=720,
         cpus_per_task=32,
     log:
         str(LOGGING_PATH / "load_openaire_dump.log"),
     shell:
-        "python -m sources.dumps.openaire.loader --mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"
+        "python -m sources.dumps.openaire.loader --threads {resources.cpus_per_task} &> {log}"
 
 
 rule stage_openaire_dump:

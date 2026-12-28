@@ -71,9 +71,9 @@ def _relation_json_source(source: Path, limit: int) -> str:
     return f"[{quoted}]"
 
 
-# Headroom kept below the job's total mem_mb (SLURM resources: block) for
-# the OS/process overhead outside DuckDB's own buffer manager.
-DUCKDB_MEM_HEADROOM_MB = 40_000
+# Fixed, not derived from the job's memory: read_json over the 15,000 publication files holds memory outside
+# this limit, growing with the number of files. With 160 GB and 32 threads the full load peaked at 495 GB.
+DUCKDB_MEMORY_LIMIT = "160GB"
 
 
 def _log_table(con, table: str, start: datetime) -> None:
@@ -174,7 +174,7 @@ def log_samples(con) -> None:
     logging.info(f"relation sample:\n{sample_rel.to_string(index=False)}")
 
 
-def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
+def run_loader(limit: int = 0, threads: int = 32):
     config = get_dumps_paths()["openaire_dump"]
     source = Path(config["path_raw"])
     db = Path(config["path_duck"])
@@ -186,7 +186,7 @@ def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
     logging.info(f"Limit: {limit if limit > 0 else 'none (full load)'} files/entity")
 
     con = create_duck_connection(str(db))
-    con.execute(f"SET memory_limit='{mem_mb - DUCKDB_MEM_HEADROOM_MB}MB'")
+    con.execute(f"SET memory_limit='{DUCKDB_MEMORY_LIMIT}'")
     con.execute(f"SET threads={threads}")
 
     start = datetime.now()
@@ -215,16 +215,8 @@ if __name__ == "__main__":
         nargs="?",
         const=1000,
     )
-    parser.add_argument(
-        "--mem-mb",
-        type=int,
-        default=200_000,
-        help="Total memory available to this job (matches the SLURM resources: "
-        "mem_mb in orchestration/rules/dumps/openaire.smk). DuckDB's own memory_limit is "
-        "set to this minus DUCKDB_MEM_HEADROOM_MB.",
-    )
     parser.add_argument("--threads", type=int, default=32)
     args = parser.parse_args()
 
     setup_logging("loader", "openaire_dump")
-    run_loader(limit=args.limit, mem_mb=args.mem_mb, threads=args.threads)
+    run_loader(limit=args.limit, threads=args.threads)

@@ -1,7 +1,7 @@
 -- works index docs (trimmed, D4/D4b/D5/D22/D23/D25): no abstract, no influence/views/subjects/instances/formats/sources/other pids.
 -- Run once per chunk: `w.id % {N} = {K}` splits the 50M works into N Parquet files (resumable, bounded memory). {SAMPLE_FILTER} is empty
 -- or `AND hash(w.id) % S = 0` for smoke runs. Links live HERE (many side, D2): project_ids / organisation_ids as VARCHAR[].
---   project_ids[]        empty for the 18.4% of tier-0 works without a project relation (link_tier 0 does NOT mean "has a project")
+--   project_ids[]        empty for works without a project relation
 --   is_ch_via_project    PROXY (D4): any linked project has is_ch. minority_qids PROXY (D4b): union over linked projects. Never a property of the work.
 --   organisation_ids[]   capped at 100 (p99 41, max 2,660), org_count keeps the true number (D22)
 COPY (
@@ -28,8 +28,7 @@ SELECT w.id::VARCHAR AS id, hm_clean(w.title) AS title,                         
        coalesce(wo.organisation_ids[1:100], [])::VARCHAR[] AS organisation_ids,
        len(coalesce(wo.organisation_ids, []))::INTEGER AS org_count,
        coalesce(wp.is_ch_via_project, false) AS is_ch_via_project,
-       coalesce(wp.minority_qids, [])::VARCHAR[] AS minority_qids,
-       w.link_tier
+       coalesce(wp.minority_qids, [])::VARCHAR[] AS minority_qids
 FROM work w LEFT JOIN wp ON wp.wid = w.id LEFT JOIN wo ON wo.wid = w.id
 WHERE w.id % {N} = {K} {SAMPLE_FILTER}
 ORDER BY w.id

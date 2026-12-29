@@ -73,7 +73,7 @@ def main() -> None:
                  hm_year(w.publication_date) AS year, w.publisher, w.container_name, w.open_access_color, w.best_access_right,
                  hm_lang(w.language) AS language, w.citation_count::INTEGER AS citation_count, w.doi, w.pdf_url, w.landing_url,
                  w.project_ids, w.organisation_ids[1:100] AS organisation_ids, len(w.organisation_ids)::INTEGER AS org_count,
-                 coalesce(w.is_ch_via_project, false) AS is_ch_via_project, coalesce(mq.minority_qids, []) AS minority_qids, w.link_tier
+                 coalesce(w.is_ch_via_project, false) AS is_ch_via_project, coalesce(mq.minority_qids, []) AS minority_qids
           FROM w LEFT JOIN mq ON mq.wid = w.id ORDER BY w.id
         ) TO '{target}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)""")
         print(f"works/{target.name} {target.stat().st_size / 1e6:.0f} MB {time.time() - t:.0f}s", flush=True)

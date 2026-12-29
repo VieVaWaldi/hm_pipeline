@@ -93,7 +93,6 @@ def verify(con: duckdb.DuckDBPyConnection) -> None:
     proj_rel = _count(con, "SELECT count(*) FROM proj.relation")
     works_rel = _count(con, "SELECT count(*) FROM relation") - proj_rel
     logging.info(f"relation: {proj_rel + works_rel:,} rows ({works_rel:,} from the works file, {proj_rel:,} project->organization)")
-    must_be_zero("work with NULL link_tier", "SELECT count(*) FROM work WHERE link_tier IS NULL")
     must_be_zero("relation_topic rows for works", "SELECT count(*) FROM relation_topic WHERE type <> 'project'")
     must_be_zero(
         "relation -> missing project/organization/work",

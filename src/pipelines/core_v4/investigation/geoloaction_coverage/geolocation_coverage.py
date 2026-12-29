@@ -6,18 +6,18 @@ coordinates? A collaboration on a map needs at least two geolocated participants
 
 The coordinate tiers of src/pipelines/core_v4/transformation.py are reproduced at organisation level,
 WITHOUT running the transformation (no work trim, no relation writes, no big copies). The SQL below is
-copied from transformation.py (and READ_TRANSFORMATION.md sections 3 to 5); the comments name the function it
+copied from transformation.py, cordis_merge.py and core_v2_geolocation.py; the comments name the function it
 comes from. It deliberately does NOT import transformation.py, so it keeps working while that file changes.
 If the matching rules there change, mirror them here.
 
 Tiers, in order, each only for organisations that still have no coordinates:
   ror                   organization.rorId = ror.organizations.id, locations[1].geonames_details lat/lng
-  cordis_project        Cordis project-scoped merge (_merge_cordis pass 1): Cordis project matched to an OpenAire
+  cordis_project        Cordis project-scoped merge (merge_cordis pass 1): Cordis project matched to an OpenAire
                         project on grantId (then DOI), Cordis institution matched to the org by PIC first,
                         name + normalised country as a strict fallback, one chosen institution per org
-  cordis_pic            Cordis org-level PIC pass (_merge_cordis pass 2): orgs pass 1 did not match, PIC only,
+  cordis_pic            Cordis org-level PIC pass (merge_cordis pass 2): orgs pass 1 did not match, PIC only,
                         over ALL Cordis j_project_institution rows
-  core_v2_pic           core_v2 legacy harvest (_merge_core_v2), usable PIC rows only
+  core_v2_pic           core_v2 legacy harvest (merge_core_v2_geolocations), usable PIC rows only
   core_v2_name_country  core_v2 legacy harvest, lower(trim(name)) + normalised country, only for institutions
                         without a usable PIC row; never name only
 
@@ -181,7 +181,7 @@ def build_tables(con, inputs: Dict[str, Optional[str]]) -> Dict[str, Any]:
            SELECT id, lower(trim(legalName)) AS name_key, norm_cc(countryCode) AS cc,
                   nullif(trim(countryCode), '') AS cc_raw, rorId
            FROM oa.organization""")
-    # PIC pids: an org can carry several, a PIC can sit on several orgs (_org_pic in _merge_cordis)
+    # PIC pids: an org can carry several, a PIC can sit on several orgs (_organization_pic in cordis_merge)
     con.execute("""CREATE OR REPLACE TABLE org_pic AS
            SELECT DISTINCT o.id AS org_id, trim(p.value) AS pic, p.value AS pic_raw
            FROM oa.organization o, UNNEST(o.pids) AS u(p) WHERE p.scheme = 'PIC' AND p.value IS NOT NULL""")
@@ -195,7 +195,7 @@ def build_tables(con, inputs: Dict[str, Optional[str]]) -> Dict[str, Any]:
            WHERE r.locations[1].geonames_details.lat IS NOT NULL AND r.locations[1].geonames_details.lng IS NOT NULL
            QUALIFY row_number() OVER (PARTITION BY o.id ORDER BY r.id) = 1""")
 
-    # -- tiers 2 and 3: Cordis (_merge_cordis) ------------------------------------------------------------
+    # -- tiers 2 and 3: Cordis (cordis_merge) ------------------------------------------------------------
     progress("tier cordis: project match")
     # (a) project match: grantId = id_original, then DOI for the Cordis projects still unmatched
     con.execute("""CREATE OR REPLACE TABLE pm AS
@@ -280,7 +280,7 @@ def build_tables(con, inputs: Dict[str, Optional[str]]) -> Dict[str, Any]:
            LEFT JOIN chosen1 c1 ON c1.org_id = o.id
            LEFT JOIN chosen2 c2 ON c2.org_id = o.id""")
 
-    # -- tiers 4 and 5: core_v2 (_merge_core_v2), only for orgs still without coordinates ------------------
+    # -- tiers 4 and 5: core_v2 (merge_core_v2_geolocations), only for orgs still without coordinates ------------------
     con.execute(
         "CREATE OR REPLACE TABLE v2_cand (org_id UBIGINT, inst_id VARCHAR, method VARCHAR, lat DOUBLE, lon DOUBLE)"
     )

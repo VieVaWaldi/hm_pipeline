@@ -1,4 +1,7 @@
 from pathlib import Path
+from typing import Any
+
+import duckdb
 
 
 def get_size_log(source: Path, db: Path) -> str:
@@ -6,3 +9,8 @@ def get_size_log(source: Path, db: Path) -> str:
     source_size_mb = source.stat().st_size / (1024**2)
     compression_ratio = source_size_mb / db_size_mb
     return f"Compression: {source_size_mb:.1f} MB -> {db_size_mb:.1f} MB ({compression_ratio:.2f}x)"
+
+
+def fetch_value(con: duckdb.DuckDBPyConnection, sql: str) -> Any:
+    """First column of the first row."""
+    return con.execute(sql).fetchone()[0]

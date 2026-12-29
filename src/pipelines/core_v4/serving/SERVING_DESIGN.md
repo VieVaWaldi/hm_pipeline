@@ -53,8 +53,7 @@ Field-by-field mappings are the **final goal** of this file (section 6, still em
 
 ### 3a. Findings from the prod analysis (`agent_job/AGENT_JOB_RESULTS.md`, 2026-09-20) and the decisions they force
 Corrections to earlier assumptions, then decisions **D19-D33** (status "default" = baked into the export unless the user objects).
-- **`link_tier = 0` does NOT mean "has a project"**: 922,801 of the 5.0M tier-0 works (18.4%) have no project relation. Use `len(project_ids) > 0`
-  for "linked". `is_ch_via_project` / `minority_qids` are therefore only true/non-empty for works with a project; DCH corpus on works = **35,975 works**.
+- Use `len(project_ids) > 0` for "linked to a project"; there is no separate field. Of the 5.0M tier-0 works 922,801 (18.4%) have no project relation. `is_ch_via_project` / `minority_qids` are therefore only true/non-empty for works with a project; DCH corpus on works = **35,975 works**.
   (READ_CORE_V4_FINISHED.md is wrong on this point.)
 - 316,230 projects (8.1%) have no org: `funded_eur_per_org` is NULL when `org_count = 0` (D13 would divide by zero); 443,648 tier-0 works have 0 orgs.
 - D11 numbers: 7.35M (project, org-pair) edges, **4.41M distinct org pairs** (153,616 for DCH). Much smaller than feared, but the busiest pairs are the same institution
@@ -121,7 +120,7 @@ ranked by `project_count`. Default ranking: `total_funding_eur`, `project_count`
 ### works (trimmed)
 Keep: `id`, `title`, `authors` (first ~20 names + `author_count`), `publication_date`/`year`, `publisher`, `container_name`,
 `open_access_color`, `best_access_right`, `language`, `citation_count`, `doi`, `pdf_url`, `landing_url` (both `index: false`),
-`project_ids[]`, `organisation_ids[]`, `link_tier`, `is_ch_via_project` (D4, proxy), `minority_qids[]` (D4b, proxy).
+`project_ids[]`, `organisation_ids[]`, `is_ch_via_project` (D4, proxy), `minority_qids[]` (D4b, proxy).
 `pdf_url` rule (decided order): open-access `.pdf` url, else any `.pdf` url, else NULL; `landing_url`: `https://doi.org/<doi>`, else first OPEN url, else first url.
 Drop: descriptions/abstract, influence, views, subjects, instances (avg 12 per work in the mini DB!), formats, sources, other pids, container details.
 Ranking: BM25, `citation_count`. Filters: year, OA colour, language. No facets, no autocomplete.
@@ -182,7 +181,7 @@ Output layout: `projects/projects.parquet`, `organisations/organisations.parquet
   rorStatus, rorEstablished*, rorTypes[] (`unknown` bucket), rorLocations*, rorRelationships*, geo (geo_point), geolocation_source, address_*, nuts3, region (`Unknown` bucket),
   name_key, project_count, work_count, dch_project_count, has_dch_project, total_funding_eur, rank_projects / rank_works / rank_funding (rank_feature, absent when 0)`.
 - **works** (50M, **4 shards**, best_compression): `id (_id only), title (text), authors[] (first 20, text), author_count*, publication_date*, year, publisher, container_name (text),
-  open_access_color, best_access_right, language (3-letter, normalised), citation_count, doi, pdf_url*, landing_url*, project_ids[], organisation_ids[] (max 100), org_count*, link_tier,
+  open_access_color, best_access_right, language (3-letter, normalised), citation_count, doi, pdf_url*, landing_url*, project_ids[], organisation_ids[] (max 100), org_count*,
   is_ch_via_project (proxy), minority_qids[] (proxy)`.
 - **minorities** (278, 1 shard): all `minority` columns + `has_subgroups, is_seed, project_count, dch_project_count, org_count, work_count, topic_ids[], topic_counts*`, and
   `project_title_blob` (text, searchable, excluded from `_source`).

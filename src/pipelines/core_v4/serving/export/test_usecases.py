@@ -196,16 +196,16 @@ def works_search_and_pdf():
 
 @case
 def works_dch_proxy():
-    r, ms = search("works", {"track_total_hits": True, "size": 5, "query": {"bool": {"filter": [{"term": {"is_ch_via_project": True}}]}}, "_source": ["title", "project_ids", "link_tier"]})
+    r, ms = search("works", {"track_total_hits": True, "size": 5, "query": {"bool": {"filter": [{"term": {"is_ch_via_project": True}}]}}, "_source": ["title", "project_ids"]})
     exp = db.execute(f"select count(*) from {pq('works')} where is_ch_via_project").fetchone()[0]
-    assert total(r) == exp and all(h["_source"]["link_tier"] == 0 for h in r["hits"]["hits"])
+    assert total(r) == exp and (SAMPLE or all(h["_source"]["project_ids"] for h in r["hits"]["hits"]))
     # cross-check against projects: every hit has >=1 linked project with is_ch
     pids = {p for h in r["hits"]["hits"] for p in h["_source"]["project_ids"]}
     ok = db.execute(f"select count(*) from {pq('projects')} where id in ({','.join(repr(p) for p in pids)}) and is_ch").fetchone()[0]
     assert ok >= 1
-    t1 = db.execute(f"select count(*) from {pq('works')} where link_tier=1 and is_ch_via_project").fetchone()[0]
-    assert t1 == 0
-    return f"{total(r)} DCH-proxy works (tier 0 only, tier-1 = 0) == duckdb, {ms:.0f}ms"
+    no_project = db.execute(f"select count(*) from {pq('works')} where len(project_ids)=0 and is_ch_via_project").fetchone()[0]
+    assert SAMPLE or no_project == 0
+    return f"{total(r)} DCH-proxy works (only works with a project) == duckdb, {ms:.0f}ms"
 
 
 def corrupt(word: str) -> dict[str, str]:
@@ -325,8 +325,8 @@ def pred_is_display_only():
 def works_by_minority():
     q, n_exp = db.execute(f"select m, count(*) c from (select unnest(minority_qids) m from {pq('works')}) group by 1 order by c desc limit 1").fetchone()
     r, ms = search("works", {"track_total_hits": True, "size": 10, "query": {"term": {"minority_qids": q}}, "sort": [{"citation_count": "desc"}],
-                             "_source": ["title", "link_tier", "minority_qids", "project_ids"]})
-    assert total(r) == n_exp and all(h["_source"]["link_tier"] == 0 for h in r["hits"]["hits"])
+                             "_source": ["title", "minority_qids", "project_ids"]})
+    assert total(r) == n_exp and (SAMPLE or all(h["_source"]["project_ids"] for h in r["hits"]["hits"]))
     # independent route: projects carrying q -> works linked to those projects (what the proxy field precomputes)
     pids = all_ids("projects", {"query": {"term": {"minority_qids": q}}})
     r2, ms2 = search("works", {"track_total_hits": True, "size": 0, "query": {"terms": {"project_ids": pids}}})
@@ -334,9 +334,9 @@ def works_by_minority():
     assert (total(r2) <= total(r)) if SAMPLE else (total(r2) == total(r)), (total(r2), total(r))
     # with a text query and the DCH proxy on top, as the minorities use case would
     r3, ms3 = search("works", {"track_total_hits": True, "size": 5, "query": {"bool": {"must": sqs("model OR data OR research", WORK_FIELDS), "filter": [{"term": {"minority_qids": q}}]}}})
-    tier1 = db.execute(f"select count(*) from {pq('works')} where link_tier=1 and len(minority_qids)>0").fetchone()[0]
-    assert tier1 == 0
-    return f"{q}: {total(r)} works == duckdb == via-projects route ({total(r2)}); term filter {ms:.0f}ms vs {len(pids)}-id terms route {ms2:.0f}ms; +text {total(r3)} hits {ms3:.0f}ms; tier-1 has none"
+    no_project = db.execute(f"select count(*) from {pq('works')} where len(project_ids)=0 and len(minority_qids)>0").fetchone()[0]
+    assert SAMPLE or no_project == 0
+    return f"{q}: {total(r)} works == duckdb == via-projects route ({total(r2)}); term filter {ms:.0f}ms vs {len(pids)}-id terms route {ms2:.0f}ms; +text {total(r3)} hits {ms3:.0f}ms; works without a project have none"
 
 
 @case

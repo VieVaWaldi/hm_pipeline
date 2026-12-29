@@ -31,6 +31,6 @@ SELECT w.id::VARCHAR AS id, w.title,
                 list_filter(w.all_urls,  lambda u: regexp_matches(lower(split_part(u, '?', 1)), '\.pdf$'))[1]) AS pdf_url,
        coalesce('https://doi.org/' || w.doi_v, w.open_urls[1], w.all_urls[1]) AS landing_url,
        coalesce(wp.project_ids, [])::VARCHAR[] AS project_ids, coalesce(wo.organisation_ids, [])::VARCHAR[] AS organisation_ids,
-       coalesce(wp.is_ch_via_project, false) AS is_ch_via_project, coalesce(wp.minority_qids, [])::VARCHAR[] AS minority_qids, w.link_tier
+       coalesce(wp.is_ch_via_project, false) AS is_ch_via_project, coalesce(wp.minority_qids, [])::VARCHAR[] AS minority_qids
 FROM w LEFT JOIN wp ON wp.wid = w.id LEFT JOIN wo ON wo.wid = w.id
 ) TO '__OUT__/works.parquet' (FORMAT parquet, COMPRESSION zstd);

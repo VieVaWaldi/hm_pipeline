@@ -25,12 +25,13 @@ def _insert(con, table, rows):
 
 
 def make_staging(path, *, orgs=(), projects=(), works=(), relations=(), citations=()):
-    """orgs: (n, name, country, pics=[]); projects: (n, grantId, doi); works: (n, date|None, has_desc, countries);
+    """orgs: (n, name, country, pics=[], rorId=None, other columns={}); projects: (n, grantId, doi); works: (n, date|None, has_desc, countries);
     relations: (source, sourceType, target, targetType, relType name); citations: (citing n, cited n)."""
     con = duckdb.connect(str(path))
     con.execute(
-        "CREATE TABLE organization (id UBIGINT, openaireId VARCHAR, legalName VARCHAR, countryCode VARCHAR,"
-        " rorId VARCHAR, pids STRUCT(scheme VARCHAR, value VARCHAR)[])"
+        "CREATE TABLE organization (id UBIGINT, openaireId VARCHAR, legalName VARCHAR, legalShortName VARCHAR,"
+        " websiteUrl VARCHAR, alternativeNames VARCHAR[], countryCode VARCHAR, rorId VARCHAR, wikiId VARCHAR,"
+        " pids STRUCT(scheme VARCHAR, value VARCHAR)[])"
     )
     con.execute("CREATE TABLE project (id UBIGINT, openaireId VARCHAR, grantId VARCHAR, title VARCHAR, doi VARCHAR)")
     con.execute(
@@ -39,14 +40,18 @@ def make_staging(path, *, orgs=(), projects=(), works=(), relations=(), citation
     )
     con.execute(
         "CREATE TABLE relation (source UBIGINT, sourceType VARCHAR, target UBIGINT, targetType VARCHAR,"
-        ' relType STRUCT("name" VARCHAR, "type" VARCHAR), validated BOOLEAN)'
+        ' relType STRUCT("name" VARCHAR, "type" VARCHAR), provenance STRUCT(provenance VARCHAR, trust VARCHAR),'
+        " validated BOOLEAN)"
     )
     con.execute("CREATE TABLE citation (citing UBIGINT, cited UBIGINT)")
     for o in orgs:
         n, name, cc = o[:3]
         pics = o[3] if len(o) > 3 else []
         ror = o[4] if len(o) > 4 else None
-        _insert(con, "organization", [(ORG + n, f"o{n}", name, cc, ror, [{"scheme": "PIC", "value": p} for p in pics])])
+        other = o[5] if len(o) > 5 else {}
+        pids = [{"scheme": "PIC", "value": p} for p in pics]
+        columns = [other.get(c) for c in ("legalShortName", "websiteUrl", "alternativeNames")]
+        _insert(con, "organization", [(ORG + n, f"o{n}", name, *columns, cc, ror, other.get("wikiId"), pids)])
     for n, grant, doi in projects:
         _insert(con, "project", [(PROJ + n, f"p{n}", grant, f"Project {n}", doi)])
     for n, d, has_desc, countries in works:
@@ -55,8 +60,9 @@ def make_staging(path, *, orgs=(), projects=(), works=(), relations=(), citation
             "work",
             [(WORK + n, f"w{n}", f"Work {n}", d, ["a description"] if has_desc else [], countries)],
         )
-    for s, st, t, tt, rel in relations:
-        _insert(con, "relation", [(s, st, t, tt, {"name": rel, "type": "x"}, True)])
+    for s, st, t, tt, rel, *validated in relations:
+        provenance = {"provenance": f"source {s} target {t}", "trust": "0.9"}
+        _insert(con, "relation", [(s, st, t, tt, {"name": rel, "type": "x"}, provenance, *(validated or [True]))])
     _insert(con, "citation", [(WORK + citing, WORK + cited) for citing, cited in citations])
     con.close()
     return path
@@ -75,16 +81,18 @@ def participant(p, o):
 
 
 def make_ror(path, rows=()):
-    """rows: (id, lat|None, lng|None)."""
+    """rows: (id, lat|None, lng|None[, names])."""
     con = duckdb.connect(str(path))
     con.execute(
         "CREATE TABLE organizations (id VARCHAR, status VARCHAR, established BIGINT, types VARCHAR[],"
         " locations STRUCT(geonames_id BIGINT, geonames_details STRUCT(country_code VARCHAR, lat DOUBLE, lng DOUBLE))[],"
-        " relationships STRUCT(type VARCHAR, label VARCHAR, id VARCHAR)[])"
+        " relationships STRUCT(type VARCHAR, label VARCHAR, id VARCHAR)[],"
+        " names STRUCT(value VARCHAR, types VARCHAR[], lang VARCHAR)[])"
     )
-    for rid, lat, lng in rows:
+    for rid, lat, lng, *names in rows:
+        names = [{"value": name, "types": ["label"], "lang": None} for name in (names[0] if names else [])]
         loc = [{"geonames_id": 1, "geonames_details": {"country_code": "DE", "lat": lat, "lng": lng}}]
-        _insert(con, "organizations", [(rid, "active", 1900, ["education"], loc, [])])
+        _insert(con, "organizations", [(rid, "active", 1900, ["education"], loc, [], names)])
     con.close()
     return path
 
@@ -190,8 +198,8 @@ def linked_and_unlinked_works():
 
 def test_every_work_is_kept_exactly_once(tmp_path):
     result, con = run(tmp_path, linked_and_unlinked_works())
-    assert con.execute("SELECT id - 100, link_tier FROM work ORDER BY id").fetchall() == [(1, 0), (2, 1), (3, 2)]
-    assert result["seed"]["total"] == 3 and result["seed"]["tiers"] == {0: 1, 1: 1, 2: 1}
+    assert work_numbers(con) == [1, 2, 3]
+    assert result["seed"]["total"] == 3
 
 
 def test_relations_and_citations_to_missing_works_are_dropped(tmp_path):
@@ -238,6 +246,128 @@ def test_output_rebuilt_from_scratch(tmp_path):
     build(paths)
     con = duckdb.connect(str(paths.out), read_only=True)
     assert not con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'leftover'").fetchone()[0]
+
+
+# ---------------------------------------------------------------------------
+# Merged organizations (the rules: test_organization_dedup.py)
+# ---------------------------------------------------------------------------
+def duplicated_organization():
+    """One organization as three records: one with the ROR id, two with a PIC each. Both PICs are in the Cordis project."""
+    staging = dict(
+        orgs=[
+            (1, "Uni Köln", "DE", [], "https://ror.org/k"),
+            (2, "Uni Koln", "DE", ["111"]),
+            (3, "UNI-KÖLN", None, ["222"]),
+            (4, "Partner", "DE", ["444"]),
+        ],
+        projects=[(1, "g1", None)],
+        works=[(1, date(2020, 1, 1), True, None)],
+        relations=[participant(1, 1), participant(1, 2), participant(1, 3), participant(1, 4), authored(1, 2), authored(1, 3)],
+    )
+    cordis = dict(
+        projects=[(10, "g1", None)],
+        institutions=[
+            (20, "Cologne", "DE", "Street 1", "Cologne", "[6.9, 50.9]", "DEA23"),
+            (21, "Partner", "DE", "Street 2", "Bonn", "[7.1, 50.7]", None),
+        ],
+        links=[
+            (10, 20, 100.0, "coordinator", "111"),
+            (10, 20, 100.0, "coordinator", "222"),
+            (10, 21, 5.0, "participant", "444"),
+        ],
+    )
+    return staging, cordis
+
+
+def test_cordis_contribution_of_a_merged_organization_is_not_doubled(tmp_path):
+    staging, cordis = duplicated_organization()
+    result, con = run(tmp_path, staging, ror=[("https://ror.org/k", 50.9, 6.9, ["Uni Köln"])], cordis=cordis)
+    rows = con.execute(
+        "SELECT sourceType, target - 500, cordis_ec_contribution, cordis_type FROM relation ORDER BY ALL"
+    ).fetchall()
+    assert rows == [("product", 1, None, None), ("project", 1, 100.0, "coordinator"), ("project", 4, 5.0, "participant")]
+    assert con.execute("SELECT mergedIds, address_city, geolocation_source FROM organization WHERE id = 501").fetchone() == (
+        [502, 503], "Cologne", "ror",
+    )
+    assert result["organization_dedup"] == {
+        "same_ror": 0, "name_and_country": 1, "name_without_country": 1, "shared_project": 0, "name_only": 0,
+        "relations_collapsed": 3,
+    }
+    assert result["relation_missing_endpoints"] == 0
+
+
+def contribution_of_a_merged_organization(tmp_path, pics, institutions, links, projects=((1, "g1", None),)):
+    """Org 1 and 2 are the same organization with the PICs `pics`; every link is (institution, contribution, type, pic) in
+    the one Cordis project. Returns its (contribution, type) in every matched project."""
+    staging = dict(
+        orgs=[(n, "Merged", "DE", [pic] if pic else []) for n, pic in enumerate(pics, 1)],
+        projects=projects,
+        relations=[participant(p, n) for p, *_ in projects for n in (1, 2)],
+    )
+    cordis = dict(
+        projects=[(10, "g1", None)],
+        institutions=[(i, name, "DE", None, None, "null", None) for i, name in institutions],
+        links=[(10, *link) for link in links],
+    )
+    _, con = run(tmp_path, staging, cordis=cordis)
+    return con.execute("SELECT cordis_ec_contribution, cordis_type FROM relation ORDER BY source").fetchall()
+
+
+def test_contributions_of_several_institutions_of_an_organization_are_summed(tmp_path):
+    institutions = [(20, "Faculty"), (21, "Hospital")]
+    case = lambda first, second: contribution_of_a_merged_organization(
+        tmp_path, ["111", "222"], institutions, [(20, first, "participant", "111"), (21, second, "coordinator", "222")]
+    )
+    assert case(100.0, 50.0) == [(150.0, "participant")]
+    assert case(None, 50.0) == [(50.0, "coordinator")]  # a known contribution comes first
+    assert case(None, None) == [(None, "participant")]
+
+
+def test_contribution_counts_once_for_each_openaire_project_with_the_same_grant_id(tmp_path):
+    links = [(20, 100.0, "participant", "111"), (21, 50.0, "participant", "222")]
+    projects = [(1, "g1", None), (2, "g1", None)]
+    rows = contribution_of_a_merged_organization(tmp_path, ["111", "222"], [(20, "Faculty"), (21, "Hospital")], links, projects)
+    assert rows == [(150.0, "participant"), (150.0, "participant")]
+
+
+def test_institutions_matched_by_name_are_not_added_to_those_matched_by_pic(tmp_path):
+    links = [(20, 100.0, "participant", "111"), (21, 50.0, "coordinator", None)]
+    rows = contribution_of_a_merged_organization(tmp_path, ["111", None], [(20, "Merged"), (21, "Merged")], links)
+    assert rows == [(100.0, "participant")]
+    links = [(20, 100.0, "participant", None), (21, 50.0, "coordinator", None)]
+    rows = contribution_of_a_merged_organization(tmp_path, [None, None], [(20, "Merged"), (21, "Merged")], links)
+    assert rows == [(150.0, "participant")]
+
+
+def test_second_run_gives_the_same_result(tmp_path):
+    staging, cordis = duplicated_organization()
+    paths = make_paths(tmp_path / "r", staging, cordis=cordis)
+    outputs = []
+    for _ in range(2):
+        build(paths)
+        with duckdb.connect(str(paths.out), read_only=True) as con:
+            outputs.append([con.execute(f"SELECT * FROM {t} ORDER BY ALL").fetchall() for t in ("organization", "relation")])
+    assert outputs[0] == outputs[1]
+
+
+def test_spelling_of_a_merged_record_still_matches_by_name(tmp_path):
+    staging = dict(
+        orgs=[(1, "Univ. of Cordis", "DE", [], "https://ror.org/c"), (2, "Univ of Cordis", "DE"),
+              (3, "Univ. of Old", "DE", [], "https://ror.org/o"), (4, "Univ of Old", "DE")],
+        projects=[(1, "g1", None)],
+        works=[(1, date(2020, 1, 1), True, None)],
+        relations=[participant(1, 1), authored(1, 1)],
+    )
+    cordis = dict(
+        projects=[(10, "g1", None)],
+        institutions=[(20, "Univ of Cordis", "DE", "Street 1", "Cologne", "[6.9, 50.9]", None)],
+        links=[(10, 20, 100.0, "coordinator", None)],
+    )
+    core_v2 = dict(institutions=[("a", "1", "Univ of Old", "DE", 1.0, 2.0)])
+    ror = [("https://ror.org/c", None, None, ["Univ. of Cordis"]), ("https://ror.org/o", None, None, ["Univ. of Old"])]
+    _, con = run(tmp_path, staging, ror=ror, cordis=cordis, core_v2=core_v2)
+    assert geo_of(con) == {1: ([50.9, 6.9], "cordis"), 3: ([2.0, 1.0], "core_v2")}
+    assert con.execute("SELECT cordis_type FROM relation WHERE sourceType = 'project'").fetchall() == [("coordinator",)]
 
 
 # ---------------------------------------------------------------------------
@@ -671,12 +801,12 @@ def test_core_v2_config_key_and_cli_override(tmp_path, monkeypatch):
     cfg["core_v4_limit"]["path_core_v2_geolocations"] = "limit_v2.duckdb"
     cfg["core_v4"]["path_core_v2_institution_pic"] = "full_pic.duckdb"
     cfg["core_v4_limit"]["path_core_v2_institution_pic"] = "limit_pic.duckdb"
-    assert str(transformation.resolve_paths("full").core_v2_geo) == "full_v2.duckdb"
-    assert str(transformation.resolve_paths("limit").core_v2_geo) == "limit_v2.duckdb"
-    assert str(transformation.resolve_paths("full").core_v2_pic) == "full_pic.duckdb"
-    assert str(transformation.resolve_paths("limit").core_v2_pic) == "limit_pic.duckdb"
-    assert str(transformation.resolve_paths("full", core_v2_geo="x.duckdb").core_v2_geo) == "x.duckdb"
-    assert str(transformation.resolve_paths("full", core_v2_pic="y.duckdb").core_v2_pic) == "y.duckdb"
+    assert str(transformation.resolve_paths(False).core_v2_geo) == "full_v2.duckdb"
+    assert str(transformation.resolve_paths(True).core_v2_geo) == "limit_v2.duckdb"
+    assert str(transformation.resolve_paths(False).core_v2_pic) == "full_pic.duckdb"
+    assert str(transformation.resolve_paths(True).core_v2_pic) == "limit_pic.duckdb"
+    assert str(transformation.resolve_paths(False, core_v2_geo="x.duckdb").core_v2_geo) == "x.duckdb"
+    assert str(transformation.resolve_paths(False, core_v2_pic="y.duckdb").core_v2_pic) == "y.duckdb"
     v2, v2_pic = make_core_v2(tmp_path / "v2.duckdb", institutions=[("a", "1", "Org 1", "DE", 5.0, 6.0)], pics=[])
     main(["--core-v2-geo", str(v2), "--core-v2-pic", str(v2_pic)])
     con = duckdb.connect(str(tmp_path / "full_staging.duckdb"), read_only=True)
@@ -689,7 +819,7 @@ def test_core_v2_config_key_and_cli_override(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Limit variant
+# Limit sample
 # ---------------------------------------------------------------------------
 def big_staging(n_projects=12):
     """n_projects projects; each produces 2 works and has 1 participant org; org-only works on top."""
@@ -752,7 +882,7 @@ def _patch_config(monkeypatch, tmp_path):
     return cfg
 
 
-def test_limit_variant_never_writes_full_paths(tmp_path, monkeypatch):
+def test_limit_run_never_writes_full_paths(tmp_path, monkeypatch):
     cfg = _patch_config(monkeypatch, tmp_path)
     full = tmp_path / "full_staging.duckdb"
     full.write_bytes(b"precious full run")
@@ -763,11 +893,11 @@ def test_limit_variant_never_writes_full_paths(tmp_path, monkeypatch):
     con = duckdb.connect(str(limit_out), read_only=True)
     assert con.execute("SELECT count(*) FROM work").fetchone()[0] == 3
     con.close()
-    assert transformation.resolve_paths("limit").out == limit_out
-    assert transformation.resolve_paths("full").out == full
+    assert transformation.resolve_paths(True).out == limit_out
+    assert transformation.resolve_paths(False).out == full
 
 
-def test_full_variant_keeps_all_works_and_writes_the_full_path(tmp_path, monkeypatch):
+def test_full_run_keeps_all_works_and_writes_the_full_path(tmp_path, monkeypatch):
     _patch_config(monkeypatch, tmp_path)
     main([])
     assert not (tmp_path / "limit_staging.duckdb").exists()
@@ -776,38 +906,19 @@ def test_full_variant_keeps_all_works_and_writes_the_full_path(tmp_path, monkeyp
     assert con.execute("SELECT count(*) FROM project").fetchone()[0] == 12  # not sampled
 
 
-def test_limit_with_explicit_full_variant_is_rejected(tmp_path, monkeypatch):
-    _patch_config(monkeypatch, tmp_path)
-    with pytest.raises(SystemExit):
-        main(["--variant", "full", "--limit", "3"])
-
-
 def test_cordis_db_override_flag_and_env_var(tmp_path, monkeypatch):
     _patch_config(monkeypatch, tmp_path)
     configured = str(tmp_path / "cordis.duckdb")
     monkeypatch.delenv(transformation.CORDIS_DB_ENV, raising=False)
-    assert str(transformation.resolve_paths("full").cordis) == configured
+    assert str(transformation.resolve_paths(False).cordis) == configured
     monkeypatch.setenv(transformation.CORDIS_DB_ENV, "from_env.duckdb")
-    assert str(transformation.resolve_paths("full").cordis) == "from_env.duckdb"
-    assert str(transformation.resolve_paths("full", cordis_db="flag.duckdb").cordis) == "flag.duckdb"  # flag beats env
+    assert str(transformation.resolve_paths(False).cordis) == "from_env.duckdb"
+    assert str(transformation.resolve_paths(False, cordis_db="flag.duckdb").cordis) == "flag.duckdb"  # flag beats env
 
 
 # ---------------------------------------------------------------------------
-# link_tier, dangling relations, required staging columns (Phase 3F)
+# Dangling relations, missing sources
 # ---------------------------------------------------------------------------
-def test_link_tier_kept_on_work_as_last_smallint_column(tmp_path):
-    staging = dict(
-        orgs=[(1, "Org", "DE")],
-        projects=[(1, "g1", None)],
-        works=[(1, date(2000, 1, 1), True, None), (2, date(2020, 1, 1), True, None), (3, date(2021, 1, 1), True, None)],
-        relations=[produces(1, 1), authored(1, 1), authored(2, 1)],  # w1 is both: tier 0 wins, w3 is unlinked
-    )
-    _, con = run(tmp_path, staging)
-    assert dict((i - WORK, t) for i, t in con.execute("SELECT id, link_tier FROM work").fetchall()) == {1: 0, 2: 1, 3: 2}
-    cols = con.execute("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'work' ORDER BY ordinal_position").fetchall()
-    assert cols[-1] == ("link_tier", "SMALLINT")
-
-
 def test_dangling_relations_to_missing_projects_and_orgs_are_dropped(tmp_path, caplog):
     staging = dict(
         orgs=[(1, "Org", "DE")],  # org 2 is not in organization
@@ -849,74 +960,12 @@ def test_no_dangling_relations_when_everything_exists(tmp_path):
     assert con.execute("SELECT count(*) FROM relation").fetchone()[0] == 3
 
 
-def _drop_columns(staging_path, *pairs):
-    con = duckdb.connect(str(staging_path))
-    for table, column in pairs:
-        con.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
-    con.close()
-
-
-def test_full_run_aborts_when_the_staging_lacks_doi_or_countries(tmp_path, monkeypatch, caplog):
+def test_missing_source_aborts_before_the_previous_output_is_removed(tmp_path, monkeypatch, caplog):
     _patch_config(monkeypatch, tmp_path)
     previous = tmp_path / "full_staging.duckdb"
     previous.write_bytes(b"last good staging")
-    _drop_columns(tmp_path / "staging.duckdb", ("project", "doi"), ("work", "countries"))
-    with caplog.at_level("ERROR"), pytest.raises(SystemExit) as exc:
-        main([])
-    assert exc.value.code == 1
-    assert "stage_openaire_dump" in caplog.text and "project.doi" in caplog.text and "work.countries" in caplog.text
-    assert "--allow-missing-columns" in caplog.text
-    assert previous.read_bytes() == b"last good staging"  # the abort happens before the old output is removed
-
-
-def test_full_run_with_allow_missing_columns_warns_and_skips(tmp_path, monkeypatch, caplog):
-    _patch_config(monkeypatch, tmp_path)
-    _drop_columns(tmp_path / "staging.duckdb", ("project", "doi"))
-    with caplog.at_level("WARNING"):
-        main(["--allow-missing-columns"])
-    assert "no project.doi: skipping the DOI fallback" in caplog.text
-    con = duckdb.connect(str(tmp_path / "full_staging.duckdb"), read_only=True)
-    assert con.execute("SELECT count(*) FROM work").fetchone()[0] == len(big_staging()["works"])
-
-
-@pytest.mark.parametrize("args", [[], ["--allow-missing-columns"], ["--limit", "3"]])
-def test_staging_without_citation_always_aborts(tmp_path, monkeypatch, caplog, args):
-    _patch_config(monkeypatch, tmp_path)
-    con = duckdb.connect(str(tmp_path / "staging.duckdb"))
-    con.execute("DROP TABLE citation")
-    con.close()
+    (tmp_path / "staging.duckdb").unlink()
     with caplog.at_level("ERROR"), pytest.raises(SystemExit):
-        main(args)
-    assert "no citation table" in caplog.text and "stage_openaire_dump" in caplog.text
-
-
-def test_full_run_with_a_complete_staging_needs_no_flag(tmp_path, monkeypatch):
-    _patch_config(monkeypatch, tmp_path)
-    main([])  # both columns present: strict check passes
-
-
-def test_limit_variant_and_staging_db_override_stay_tolerant_but_warn(tmp_path, monkeypatch, caplog):
-    _patch_config(monkeypatch, tmp_path)
-    staging = tmp_path / "staging.duckdb"
-    _drop_columns(staging, ("project", "doi"), ("work", "countries"))
-    with caplog.at_level("WARNING"):
-        main(["--limit", "3"])
-    assert "no project.doi" in caplog.text and "no work.countries" in caplog.text
-    caplog.clear()
-    with caplog.at_level("WARNING"):
-        main(["--staging-db", str(staging)])  # explicit override in a full run: tolerant too
-    assert "no project.doi" in caplog.text and "no work.countries" in caplog.text
-
-
-def test_check_staging_columns_direct(tmp_path):
-    con = duckdb.connect()
-    path = make_staging(tmp_path / "s.duckdb", orgs=[(1, "O", "DE")])
-    con.execute(f"ATTACH '{path}' AS openaire (READ_ONLY)")
-    assert transformation.check_staging_columns(con, strict=True) == []
-    con.execute("DETACH openaire")
-    _drop_columns(path, ("work", "countries"))
-    con.execute(f"ATTACH '{path}' AS openaire (READ_ONLY)")
-    assert transformation.check_staging_columns(con, strict=False) == [("work", "countries")]
-    with pytest.raises(RuntimeError, match="stage_openaire_dump"):
-        transformation.check_staging_columns(con, strict=True)
-    assert transformation.check_staging_columns(con, strict=True, allow_missing=True) == [("work", "countries")]
+        main([])
+    assert "Failed to attach a source database" in caplog.text
+    assert previous.read_bytes() == b"last good staging"

@@ -1,13 +1,13 @@
 """Build a small, COHERENT sample of the real export (same schema, same file layout) for laptop tests.
 
     .venv-serving/bin/python build_sample.py [--src data/serving_export] [--out data/serving_export_sample] [--seed 7]
-        [--projects-random 14000] [--org-cap 30000] [--works-t0 24000] [--works-t1 5000]
+        [--projects-random 14000] [--org-cap 30000] [--works-project 24000] [--works-org-only 5000]
 
 Reads the full export read-only (DuckDB, memory_limit 4 GB) and writes under --out (git-ignored via /data):
     projects/projects.parquet   ~5k DCH + ~5k minority-tagged + ALL projects of one anchor org + a moderately big project + random rest
     organisations/...parquet    ALL organisations referenced by the sampled projects (cap --org-cap; the random part is shrunk until it fits)
-    works/works_00,01.parquet   tier-0 works linked to sampled projects (is_ch_via_project / minority first, all works of the anchor project),
-                                + works of the anchor org + ~5k tier-1 works of sampled orgs + a few tier-0 works without any project
+    works/works_00,01.parquet   works linked to sampled projects (is_ch_via_project / minority first, all works of the anchor project),
+                                + works of the anchor org + ~5k works of sampled orgs without a project
     minorities/, grants/, api/  complete copies (small)
 Coherence rules: every id in a project's org_ids exists in organisations; works.project_ids / organisation_ids are FILTERED to ids that are in the
 sample (a link to a project/org outside the sample is dropped, never dangling); denormalised numbers (project.work_count, organisation.project_count /
@@ -30,10 +30,9 @@ ap.add_argument("--projects-dch", type=int, default=5000)
 ap.add_argument("--projects-minority", type=int, default=5000)
 ap.add_argument("--projects-random", type=int, default=14000)
 ap.add_argument("--org-cap", type=int, default=30000)
-ap.add_argument("--works-t0", type=int, default=22000)
-ap.add_argument("--works-t1", type=int, default=5000)
+ap.add_argument("--works-project", type=int, default=22000)
+ap.add_argument("--works-org-only", type=int, default=5000)
 ap.add_argument("--works-anchor-org", type=int, default=1200)
-ap.add_argument("--works-t0-noproject", type=int, default=500)
 a = ap.parse_args()
 SRC, OUT = Path(a.src), Path(a.out)
 con = duckdb.connect()
@@ -75,26 +74,24 @@ while True:
 con.execute("CREATE TEMP TABLE so AS SELECT DISTINCT o AS id FROM (SELECT unnest(org_ids) o FROM pmeta WHERE id IN (SELECT id FROM sp))")
 
 # ---- works ----------------------------------------------------------------------------------------------------------------------------------
-con.execute(f"""CREATE TEMP TABLE wmeta AS SELECT id, link_tier, project_ids, organisation_ids, is_ch_via_project, len(minority_qids) AS nmin,
+con.execute(f"""CREATE TEMP TABLE wmeta AS SELECT id, project_ids, organisation_ids, is_ch_via_project, len(minority_qids) AS nmin,
                 pdf_url IS NOT NULL AS has_pdf, {H} AS h FROM read_parquet('{WQ}')""")
 log("works metadata loaded")
 con.execute("""CREATE TEMP TABLE w0 AS
   SELECT w.id, ANY_VALUE(w.is_ch_via_project) AS ch, ANY_VALUE(w.nmin) AS nmin, ANY_VALUE(w.h) AS h, ANY_VALUE(w.has_pdf) AS has_pdf,
          bool_or(u.pid = ? ) AS of_anchor_project
-  FROM (SELECT id, is_ch_via_project, nmin, h, has_pdf, unnest(project_ids) AS pid FROM wmeta WHERE link_tier = 0) w
+  FROM (SELECT id, is_ch_via_project, nmin, h, has_pdf, unnest(project_ids) AS pid FROM wmeta) w
   JOIN (SELECT id AS pid FROM sp) u ON u.pid = w.pid GROUP BY w.id""".replace("?", f"'{anchor_proj[0]}'"))
 n0 = con.execute("select count(*) from w0").fetchone()[0]
-log(f"tier-0 works linked to sampled projects: {n0}")
+log(f"works linked to sampled projects: {n0}")
 con.execute(f"""CREATE TEMP TABLE sw AS
   SELECT id FROM (SELECT id, of_anchor_project, ch OR nmin > 0 AS pri, has_pdf, h FROM w0)
-  ORDER BY of_anchor_project DESC, pri DESC, has_pdf DESC, h LIMIT {a.works_t0}""")
-# the anchor org's works (any tier), tier-1 works of sampled orgs, tier-0 works without any project
+  ORDER BY of_anchor_project DESC, pri DESC, has_pdf DESC, h LIMIT {a.works_project}""")
+# the anchor org's works (with or without a project), works of sampled orgs without a project
 con.execute(f"""INSERT INTO sw SELECT id FROM (SELECT DISTINCT id, h FROM (SELECT id, h, unnest(organisation_ids) o FROM wmeta WHERE h % 20 = 0) WHERE o = '{anchor_org[0]}'
                 ORDER BY h LIMIT {a.works_anchor_org}) WHERE id NOT IN (SELECT id FROM sw)""")
-con.execute(f"""INSERT INTO sw SELECT id FROM (SELECT id, ANY_VALUE(h) h FROM (SELECT id, h, unnest(organisation_ids) o FROM wmeta WHERE link_tier = 1 AND h % 100 = 0)
-                WHERE o IN (SELECT id FROM so) GROUP BY id ORDER BY h LIMIT {a.works_t1}) WHERE id NOT IN (SELECT id FROM sw)""")
-con.execute(f"""INSERT INTO sw SELECT id FROM (SELECT id, h FROM wmeta WHERE link_tier = 0 AND len(project_ids) = 0 AND len(organisation_ids) > 0 AND h % 50 = 0 ORDER BY h
-                LIMIT {a.works_t0_noproject}) WHERE id NOT IN (SELECT id FROM sw)""")
+con.execute(f"""INSERT INTO sw SELECT id FROM (SELECT id, ANY_VALUE(h) h FROM (SELECT id, h, unnest(organisation_ids) o FROM wmeta WHERE len(project_ids) = 0 AND h % 100 = 0)
+                WHERE o IN (SELECT id FROM so) GROUP BY id ORDER BY h LIMIT {a.works_org_only}) WHERE id NOT IN (SELECT id FROM sw)""")
 n_w = con.execute("select count(*) from sw").fetchone()[0]
 log(f"works in sample: {n_w}")
 
@@ -140,7 +137,6 @@ stats = {
     "projects_no_topic": one(f"select count(*) from {P} where topic_id is null"), "projects_coordinator": one(f"select count(*) from {P} where len(coordinator_ids) > 0"),
     "projects_dangling_org_ids": one(f"select count(*) from (select unnest(org_ids) o from {P}) where o not in (select id from {O})"),
     "orgs_geo": one(f"select count(*) from {O} where geo is not null"), "orgs_dch": one(f"select count(*) from {O} where has_dch_project"),
-    "works_tier0": one(f"select count(*) from {W} where link_tier = 0"), "works_tier1": one(f"select count(*) from {W} where link_tier = 1"),
     "works_dch_proxy": one(f"select count(*) from {W} where is_ch_via_project"), "works_minority": one(f"select count(*) from {W} where len(minority_qids) > 0"),
     "works_pdf": one(f"select count(*) from {W} where pdf_url is not null"),
     "works_with_project": one(f"select count(*) from {W} where len(project_ids) > 0"), "works_with_org": one(f"select count(*) from {W} where len(organisation_ids) > 0"),

@@ -118,7 +118,7 @@ WORKS = {
         "open_access_color": KW, "best_access_right": KW, "language": KW,     # language normalised (D23)
         "citation_count": INT, "doi": KW,
         "pdf_url": KW_STORED, "landing_url": KW_STORED,                        # D5/D25
-        "project_ids": KW, "organisation_ids": KW, "org_count": {**INT, "index": False}, "link_tier": {"type": "byte"},
+        "project_ids": KW, "organisation_ids": KW, "org_count": {**INT, "index": False},
         "is_ch_via_project": BOOL,   # proxy (D4): any linked project is_ch; never a classification of the work itself
         "minority_qids": KW,         # proxy (D4b): union over linked projects
     },

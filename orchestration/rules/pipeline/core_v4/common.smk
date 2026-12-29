@@ -1,6 +1,5 @@
 # --config keys, all optional:
 #   limit=N                     dev sample of N projects, works and organizations, written to separate *_limit files
-#   work_cap=N                  keep at most N works
 #   skip=nllb,dch               leave these enrichments out
 #   shards=N                    shard count of every enrichment
 #   shards_<name>=N             shard count of one enrichment

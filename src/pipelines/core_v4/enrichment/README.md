@@ -65,7 +65,7 @@ say what was processed. Recompute them wholesale (pure SQL/CPU, cheap) or write 
 
 ## Staging fingerprint
 
-Side outputs are never cleared when staging is rebuilt (a rebuild with another `--limit` / `--work-cap` / dump leaves the old
+Side outputs are never cleared when staging is rebuilt (a rebuild with another `--limit` / dump leaves the old
 rows behind), so every `_SUCCESS` records what it was computed against: `fingerprint.staging_stamp(con,
 entity)` = `{n: row count, sum: sum of the ids, xor: xor of the ids}`, one scan of the `id` column (cheap for 50M works),
 order independent. Each enrichment computes it at the start of its run and passes it to `SideOutput.finish(stamp)`; the shards of one output

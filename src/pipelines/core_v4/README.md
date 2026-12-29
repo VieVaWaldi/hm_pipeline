@@ -20,7 +20,7 @@ and `cordis_full_projects_no_pdfs_raw.duckdb`. Every database is attached READ_O
 
 ```
 openaire_staging + ror_raw + cordis_full + core_v2 geolocation files
-        │  core_v4_transformation   (trim works to 50M, ROR + Cordis + core_v2 coordinates, addresses)
+        │  core_v4_transformation   (all works, ROR + Cordis + core_v2 coordinates, addresses)
         ▼
 core_v4_staging.duckdb  (read-only from here on)
         │  enrichments write side parquet files (sharded, resumable, independent):
@@ -30,7 +30,7 @@ data/enrichment/core_v4/<name>/<entity>/   (+ _SUCCESS markers carrying a stagin
         │  assemble (--entity project | work)
         ▼
 core_v4_projects.duckdb (projects, organizations, project–org relations, topics)     ← built first
-core_v4_works.duckdb (all 50M works, work–org and project–work relations, citations)
+core_v4_works.duckdb (all works, work–org and project–work relations, citations)
 ```
 
 Details: `READ_TRANSFORMATION.md`, `READ_ASSEMBLE.md`, `enrichment/README.md`, `src/enrichment/*/README.md`,
@@ -41,7 +41,7 @@ Details: `READ_TRANSFORMATION.md`, `READ_ASSEMBLE.md`, `enrichment/README.md`, `
 | Step | Decision |
 |---|---|
 | Staging | Keep all `instances`, `authors`, `sources` on works (trim before serving, not now). Restore `work.countries` (codes) and add `project.doi`. |
-| Work trim | 218M → 50M at seed time. Keep all project-linked works (tier 0, ~5.0M), then org-only works (tier 1) newest first (cutoff ≈ 2018-05); works with no relation are dropped. Dates after today → NULL. Tie-break: date, has description, id. `work.link_tier` records the tier. Dangling relations are dropped. |
+| Works | All 218M are kept, also those with no relation. `work.link_tier`: 0 = project-linked (~5.0M), 1 = org-only, 2 = unlinked. Dates after today → NULL. Dangling relations are dropped. |
 | Cordis | PIC first (89.7% of triplets vs 52.0% for name + country); name + country only for rows without a PIC match; never name only. Projects match on grantId, DOI fallback. Funding values go on project→org relation rows, addresses on matched orgs; an org-level PIC pass also covers orgs whose project did not match. |
 | Coordinates | Free tiers in order: ROR → Cordis → core_v2 legacy files (PIC, then name + country), each only where still NULL. `geolocation` = `[lat, lng]`; `geolocation_source` = ror / cordis / core_v2 / mapbox / mapbox_temporary. |
 | NLLB | fastText language ID on the text (the `language` label is ignored: 33% are `und`); only non-English is translated (~20% of works). nllb-200 1.3B distilled, CTranslate2 float16, beam 1: ~37 A100-hours for 50M works, 10 GB VRAM. Translations live in side files; assemble overwrites the original text and sets `is_translated`. Projects first, then works tier 0, then tier 1. |

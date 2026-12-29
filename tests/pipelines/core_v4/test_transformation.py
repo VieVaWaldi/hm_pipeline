@@ -144,7 +144,7 @@ def make_core_v2(path, institutions=(), pics=None):
     return path, pic_path
 
 
-def make_paths(tmp_path, staging, ror=(), cordis=None, *, cap=1000, core_v2=None):
+def make_paths(tmp_path, staging, ror=(), cordis=None, *, core_v2=None):
     tmp_path.mkdir(exist_ok=True)
     v2_geo, v2_pic = make_core_v2(tmp_path / "core_v2.duckdb", **core_v2) if core_v2 is not None else (None, None)
     return Paths(
@@ -154,16 +154,15 @@ def make_paths(tmp_path, staging, ror=(), cordis=None, *, cap=1000, core_v2=None
         ror=make_ror(tmp_path / "ror.duckdb", ror),
         cordis=make_cordis(tmp_path / "cordis.duckdb", **(cordis or {})),
         out=tmp_path / "out" / "core_v4_staging.duckdb",
-        work_cap=cap,
     )
 
 
 _runs = itertools.count()
 
 
-def run(tmp_path, staging, ror=(), cordis=None, *, cap=1000, limit=None, core_v2=None):
+def run(tmp_path, staging, ror=(), cordis=None, *, limit=None, core_v2=None):
     """Builds core_v4 from the fixtures in a fresh sub directory; returns (result, read-only connection to the output)."""
-    paths = make_paths(tmp_path / f"run{next(_runs)}", staging, ror, cordis, cap=cap, core_v2=core_v2)
+    paths = make_paths(tmp_path / f"run{next(_runs)}", staging, ror, cordis, core_v2=core_v2)
     result = build(paths, limit=limit)
     return result, duckdb.connect(str(paths.out), read_only=True)
 
@@ -172,129 +171,48 @@ def ids(con, table):
     return sorted(r[0] for r in con.execute(f"SELECT id FROM {table}").fetchall())
 
 
-def works_kept(con):
+def work_numbers(con):
     return sorted(i - WORK for i in ids(con, "work"))
 
 
 # ---------------------------------------------------------------------------
-# Work trim
+# Works
 # ---------------------------------------------------------------------------
-def test_trim_tiers_and_unlinked_dropped(tmp_path):
-    staging = dict(
+def linked_and_unlinked_works():
+    return dict(
         orgs=[(1, "Org", "DE")],
         projects=[(1, "g1", None)],
         works=[(1, date(2000, 1, 1), True, None), (2, date(2020, 1, 1), True, None), (3, date(2021, 1, 1), True, None)],
-        relations=[produces(1, 1), authored(2, 1)],  # w3 has no relation
+        relations=[produces(1, 1), authored(1, 1), authored(2, 1)],  # w3 has no relation
+        citations=[(1, 3), (3, 2), (3, 9)],  # w9 does not exist
     )
+
+
+def test_every_work_is_kept_exactly_once(tmp_path):
+    result, con = run(tmp_path, linked_and_unlinked_works())
+    assert con.execute("SELECT id - 100, link_tier FROM work ORDER BY id").fetchall() == [(1, 0), (2, 1), (3, 2)]
+    assert result["seed"]["total"] == 3 and result["seed"]["tiers"] == {0: 1, 1: 1, 2: 1}
+
+
+def test_relations_and_citations_to_missing_works_are_dropped(tmp_path):
+    staging = linked_and_unlinked_works()
+    staging["relations"].append(authored(9, 1))
     result, con = run(tmp_path, staging)
-    assert works_kept(con) == [1, 2]  # unlinked work 3 never copied
-    assert result["seed"]["tiers"] == {0: {"total": 1, "kept": 1}, 1: {"total": 1, "kept": 1}}
-    assert result["seed"]["cutoff"] is None  # cap does not bind
+    assert con.execute("SELECT count(*) FROM relation").fetchone()[0] == 3  # w9 does not exist
+    assert result["dangling_relations"] == 0
+    citations = con.execute("SELECT citing - 100, cited - 100 FROM citation ORDER BY ALL").fetchall()
+    assert citations == [(1, 3), (3, 2)]
 
 
-def test_cap_prefers_project_linked_over_newer_org_only(tmp_path):
-    staging = dict(
-        orgs=[(1, "Org", "DE")],
-        projects=[(1, "g1", None)],
-        works=[
-            (1, date(1995, 1, 1), False, None),  # old but project-linked
-            (2, date(2024, 1, 1), True, None),
-            (3, date(2023, 1, 1), True, None),
-            (4, date(2020, 1, 1), True, None),
-            (5, None, True, None),  # undated org-only: last
-        ],
-        relations=[produces(1, 1), authored(2, 1), authored(3, 1), authored(4, 1), authored(5, 1)],
-    )
-    result, con = run(tmp_path, staging, cap=3)
-    assert works_kept(con) == [1, 2, 3]
-    cut = result["seed"]["cutoff"]
-    assert (cut["tier"], cut["date"]) == (1, date(2023, 1, 1))
-
-
-def test_undated_kept_after_dated_when_cap_reaches_them(tmp_path):
-    staging = dict(
-        orgs=[(1, "Org", "DE")],
-        works=[(1, None, True, None), (2, date(2001, 1, 1), True, None)],
-        relations=[authored(1, 1), authored(2, 1)],
-    )
-    result, con = run(tmp_path, staging, cap=1)
-    assert works_kept(con) == [2]
-    result, con = run(tmp_path, staging, cap=2)
-    assert works_kept(con) == [1, 2]
-
-
-def test_tie_break_at_cutoff_date_is_deterministic(tmp_path):
-    # 6 org-only works on the same date; descriptions first, then lowest id
-    d = date(2018, 5, 1)
-    works = [(n, d, n in (2, 4, 6), None) for n in range(1, 7)]
-    relations = [authored(n, 1) for n in range(1, 7)]
-    base = dict(orgs=[(1, "Org", "DE")], works=works, relations=relations)
-    _, con = run(tmp_path, base, cap=4)
-    first = works_kept(con)
-    assert first == [1, 2, 4, 6]  # 2, 4, 6 have descriptions; 1 is the lowest id among the rest
-    # same data inserted in reverse order -> same kept set
-    shuffled = dict(orgs=base["orgs"], works=list(reversed(works)), relations=list(reversed(relations)))
-    result, con = run(tmp_path, shuffled, cap=4)
-    assert works_kept(con) == first
-    cut = result["seed"]["cutoff"]
-    assert (cut["on_date"], cut["kept_on_date"]) == (6, 4)
-
-
-def test_future_dates_nulled_and_ordered_as_undated(tmp_path):
+def test_future_dates_nulled(tmp_path):
     staging = dict(
         orgs=[(1, "Org", "DE")],
         works=[(1, date(2999, 1, 1), True, None), (2, date(2001, 1, 1), True, None)],
         relations=[authored(1, 1), authored(2, 1)],
     )
-    _, con = run(tmp_path, staging, cap=1)
-    assert works_kept(con) == [2]  # the 2999 work is not "newest"
-    _, con = run(tmp_path, staging, cap=10)
+    _, con = run(tmp_path, staging)
     dates = dict((i - WORK, d) for i, d in con.execute("SELECT id, publicationDate FROM work").fetchall())
     assert dates == {1: None, 2: date(2001, 1, 1)}
-
-
-def test_relation_cascade(tmp_path):
-    staging = dict(
-        orgs=[(1, "Org", "DE"), (2, "Other", "DE")],
-        projects=[(1, "g1", None)],
-        works=[(1, date(2020, 1, 1), True, None), (2, date(2010, 1, 1), True, None), (3, date(2019, 1, 1), True, None)],
-        relations=[
-            produces(1, 1),
-            authored(1, 1),
-            authored(2, 1),
-            authored(2, 2),
-            authored(3, 2),
-            participant(1, 1),
-            participant(1, 2),
-        ],
-    )
-    result, con = run(tmp_path, staging, cap=2)  # keeps w1 (tier 0), w3 (2019)
-    assert works_kept(con) == [1, 3]
-    rels = sorted(con.execute("SELECT sourceType, source, targetType, target FROM relation").fetchall())
-    assert rels == sorted(
-        [
-            ("product", WORK + 1, "organization", ORG + 1),
-            ("product", WORK + 3, "organization", ORG + 2),
-            ("project", PROJ + 1, "organization", ORG + 1),  # all hasParticipant stay
-            ("project", PROJ + 1, "organization", ORG + 2),
-            ("project", PROJ + 1, "product", WORK + 1),
-        ]
-    )
-    assert result["dangling_relations"] == 0
-    assert ids(con, "organization") == [ORG + 1, ORG + 2]  # orgs and projects are never trimmed
-    assert ids(con, "project") == [PROJ + 1]
-
-
-def test_citation_kept_only_when_both_works_are_kept(tmp_path):
-    staging = dict(
-        orgs=[(1, "Org", "DE")],
-        works=[(1, date(2020, 1, 1), True, None), (2, date(2019, 1, 1), True, None), (3, date(2010, 1, 1), True, None)],
-        relations=[authored(1, 1), authored(2, 1), authored(3, 1)],
-        citations=[(1, 2), (1, 3), (3, 1), (2, 9)],  # w3 is dropped by the cap, w9 does not exist
-    )
-    _, con = run(tmp_path, staging, cap=2)
-    assert works_kept(con) == [1, 2]
-    assert con.execute("SELECT citing, cited FROM citation").fetchall() == [(WORK + 1, WORK + 2)]
 
 
 def test_country_codes_normalised(tmp_path):
@@ -796,25 +714,20 @@ def big_staging(n_projects=12):
 
 
 def test_limit_sample_is_a_plain_slice(tmp_path):
-    result, con = run(tmp_path, big_staging(), cap=10_000, limit=3)
-    assert result["work_cap"] == 10_000
+    result, con = run(tmp_path, big_staging(), limit=3)
     assert ids(con, "project") == [PROJ + 1, PROJ + 2, PROJ + 3]
     assert ids(con, "organization") == [ORG + 1, ORG + 2, ORG + 3]
-    assert works_kept(con) == [1, 2, 3]
+    assert work_numbers(con) == [1, 2, 3]
     # only relations inside the slice survive: 3 participants, 3 produced works, 3 authored works
     assert con.execute("SELECT count(*) FROM relation").fetchone()[0] == 9
 
 
-def test_limit_sample_does_not_look_for_linked_works(tmp_path):
+def test_limit_sample_keeps_works_without_a_relation(tmp_path):
     works = [(i, date(2020, 1, 1), True, None) for i in (1, 2)]
     staging = dict(orgs=[(1, "O", "DE")], projects=[(1, "g", None)], works=works, relations=[participant(1, 1), produces(1, 2)])
     _, con = run(tmp_path, staging, limit=1)
-    assert works_kept(con) == [] and ids(con, "project") == [PROJ + 1]
-
-
-def test_limit_run_applies_the_work_cap(tmp_path):
-    _, con = run(tmp_path, big_staging(), cap=2, limit=3)
-    assert len(ids(con, "work")) == 2
+    assert work_numbers(con) == [1] and ids(con, "project") == [PROJ + 1]
+    assert con.execute("SELECT targetType FROM relation").fetchall() == [("organization",)]  # the produced work is not in the slice
 
 
 def _patch_config(monkeypatch, tmp_path):
@@ -822,7 +735,7 @@ def _patch_config(monkeypatch, tmp_path):
     ror = make_ror(tmp_path / "ror.duckdb")
     cordis = make_cordis(tmp_path / "cordis.duckdb")
     cfg = {
-        "core_v4": {"path_duck_staging": str(tmp_path / "full_staging.duckdb"), "work_cap": "5"},
+        "core_v4": {"path_duck_staging": str(tmp_path / "full_staging.duckdb")},
         "core_v4_limit": {"path_duck_staging_limit": str(tmp_path / "limit_staging.duckdb")},
     }
     monkeypatch.setattr(transformation, "get_pipeline_paths", lambda: cfg)
@@ -854,17 +767,13 @@ def test_limit_variant_never_writes_full_paths(tmp_path, monkeypatch):
     assert transformation.resolve_paths("full").out == full
 
 
-def test_full_variant_uses_config_cap_and_full_path(tmp_path, monkeypatch):
+def test_full_variant_keeps_all_works_and_writes_the_full_path(tmp_path, monkeypatch):
     _patch_config(monkeypatch, tmp_path)
     main([])
     assert not (tmp_path / "limit_staging.duckdb").exists()
     con = duckdb.connect(str(tmp_path / "full_staging.duckdb"), read_only=True)
-    assert con.execute("SELECT count(*) FROM work").fetchone()[0] == 5
+    assert con.execute("SELECT count(*) FROM work").fetchone()[0] == len(big_staging()["works"])
     assert con.execute("SELECT count(*) FROM project").fetchone()[0] == 12  # not sampled
-    con.close()
-    main(["--work-cap", "7"])
-    con = duckdb.connect(str(tmp_path / "full_staging.duckdb"), read_only=True)
-    assert con.execute("SELECT count(*) FROM work").fetchone()[0] == 7
 
 
 def test_limit_with_explicit_full_variant_is_rejected(tmp_path, monkeypatch):
@@ -891,23 +800,12 @@ def test_link_tier_kept_on_work_as_last_smallint_column(tmp_path):
         orgs=[(1, "Org", "DE")],
         projects=[(1, "g1", None)],
         works=[(1, date(2000, 1, 1), True, None), (2, date(2020, 1, 1), True, None), (3, date(2021, 1, 1), True, None)],
-        relations=[produces(1, 1), authored(1, 1), authored(2, 1)],  # w1 is both: tier 0 wins
+        relations=[produces(1, 1), authored(1, 1), authored(2, 1)],  # w1 is both: tier 0 wins, w3 is unlinked
     )
     _, con = run(tmp_path, staging)
-    assert dict((i - WORK, t) for i, t in con.execute("SELECT id, link_tier FROM work").fetchall()) == {1: 0, 2: 1}
+    assert dict((i - WORK, t) for i, t in con.execute("SELECT id, link_tier FROM work").fetchall()) == {1: 0, 2: 1, 3: 2}
     cols = con.execute("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'work' ORDER BY ordinal_position").fetchall()
     assert cols[-1] == ("link_tier", "SMALLINT")
-
-
-def test_link_tier_follows_the_trim_when_the_cap_binds(tmp_path):
-    staging = dict(
-        orgs=[(1, "Org", "DE")],
-        projects=[(1, "g1", None)],
-        works=[(1, date(1995, 1, 1), False, None), (2, date(2024, 1, 1), True, None), (3, date(2023, 1, 1), True, None)],
-        relations=[produces(1, 1), authored(2, 1), authored(3, 1)],
-    )
-    _, con = run(tmp_path, staging, cap=2)
-    assert dict((i - WORK, t) for i, t in con.execute("SELECT id, link_tier FROM work").fetchall()) == {1: 0, 2: 1}
 
 
 def test_dangling_relations_to_missing_projects_and_orgs_are_dropped(tmp_path, caplog):
@@ -939,8 +837,8 @@ def test_dangling_relations_to_missing_projects_and_orgs_are_dropped(tmp_path, c
     assert result["seed"]["dangling_endpoints"] == {"project": 3, "organization": 3, "dropped": 5}
     assert result["relation_missing_endpoints"] == 0
     assert "the project is missing: 3" in caplog.text and "the organization is missing: 3" in caplog.text
-    # work 2 stays (it is a kept work); only its relations to nothing are gone
-    assert works_kept(con) == [1, 2]
+    # work 2 stays; only its relations to nothing are gone
+    assert work_numbers(con) == [1, 2]
 
 
 def test_no_dangling_relations_when_everything_exists(tmp_path):
@@ -978,7 +876,7 @@ def test_full_run_with_allow_missing_columns_warns_and_skips(tmp_path, monkeypat
         main(["--allow-missing-columns"])
     assert "no project.doi: skipping the DOI fallback" in caplog.text
     con = duckdb.connect(str(tmp_path / "full_staging.duckdb"), read_only=True)
-    assert con.execute("SELECT count(*) FROM work").fetchone()[0] == 5
+    assert con.execute("SELECT count(*) FROM work").fetchone()[0] == len(big_staging()["works"])
 
 
 @pytest.mark.parametrize("args", [[], ["--allow-missing-columns"], ["--limit", "3"]])
@@ -1008,13 +906,6 @@ def test_limit_variant_and_staging_db_override_stay_tolerant_but_warn(tmp_path, 
     with caplog.at_level("WARNING"):
         main(["--staging-db", str(staging)])  # explicit override in a full run: tolerant too
     assert "no project.doi" in caplog.text and "no work.countries" in caplog.text
-
-
-def test_bad_work_cap_ends_with_a_message(tmp_path, monkeypatch, caplog):
-    _patch_config(monkeypatch, tmp_path)
-    with caplog.at_level("ERROR"), pytest.raises(SystemExit) as exc:
-        main(["--work-cap", "0"])
-    assert exc.value.code == 1 and "work_cap must be >= 1" in caplog.text
 
 
 def test_check_staging_columns_direct(tmp_path):

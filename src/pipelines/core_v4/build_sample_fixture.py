@@ -19,7 +19,7 @@ Planted so every stage has something to do:
     institutions whose project is not in the sample (org-level pass 2), core_v2 names (legacy tier), bare orgs;
   * projects: grantIds equal to Cordis id_original, DOI-only matches (doi in mixed formats), others;
     project -produces-> works, project -hasParticipant-> orgs, some relations to projects/orgs that do not exist;
-  * works: tier 0 (project-produced), tier 1 (author institutions only), unlinked (dropped); dates from
+  * works: tier 0 (project-produced), tier 1 (author institutions only), unlinked; dates from
     1990 to today, ~1.5% in the future (incl. 2999), ~3% NULL; ~2% without title, ~25% without description;
     English plus some German/French;
   * texts with minority keywords (minorities_raw), pillar stems (inclusi*, sustainab*, resilien*, innovat*,

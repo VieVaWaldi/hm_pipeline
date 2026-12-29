@@ -1,9 +1,9 @@
 """
-Core v4 Transformation — seeds core_v4's staging duckdb from OpenAire staging
-(trimming works to a cap while seeding), then merges in ROR + Cordis columns.
+Core v4 Transformation — seeds core_v4's staging duckdb from OpenAire staging,
+then merges in ROR + Cordis columns.
 
-Like core_v3 (src/pipelines/core_v3/transformation.py) but:
-  - works are trimmed AT SEED TIME to `work_cap` (never copy 218M works and delete after)
+What happens to the data on the way:
+  - every work gets a `link_tier`
   - country codes are normalised (common.countries)
   - Cordis is matched PIC-first (name + country only as a strict fallback) and also
     fills organization address columns and (when ROR has none) geolocation
@@ -15,17 +15,13 @@ side outputs (path_enrichment_dir) are never touched.
 
 Seed (tables copied from OpenAire staging, `openaire_dump.path_duck_staging`):
   - organization, project: whole
-  - relation: cascaded to the kept works, and rows whose project or organization endpoint is missing from
-    `project` / `organization` are dropped (logged)
-  - citation: only rows where both works are kept
-  - work: only the `work_cap` best works, see below; `link_tier` SMALLINT (0 = project-linked, 1 = org-only) is kept
-    on every work
+  - work: all, also those without any relation; dates in the future are set to NULL
+  - relation: rows whose work, project or organization is missing from `work` / `project` / `organization` are
+    dropped (logged)
+  - citation: only rows where both works are in `work`
 
-Work trim: tier 0 = produced by a project (relation project-produces->product), tier 1 =
-authored by an organization (product-hasAuthorInstitution->organization); works with
-no relation are dropped. Keep order: tier, publicationDate DESC (NULLs last; dates in
-the future are set to NULL first), has a description, id. The last key makes the cut
-deterministic when many works share the cutoff date.
+work.link_tier SMALLINT: 0 = produced by a project (relation project-produces->product), 1 = authored by an
+organization (product-hasAuthorInstitution->organization), 2 = neither.
 
 Merge (adds columns to the seeded tables, no new tables created):
   - organization: rorStatus, rorEstablished, rorTypes, rorLocations, rorRelationships,
@@ -37,15 +33,13 @@ Merge (adds columns to the seeded tables, no new tables created):
 
 Usage:
     uv run python -m pipelines.core_v4.transformation                       # full run
-    uv run python -m pipelines.core_v4.transformation --work-cap 10000000   # smaller work set
     uv run python -m pipelines.core_v4.transformation --mem-mb 64000 --threads 8
     uv run python -m pipelines.core_v4.transformation --limit 500           # dev sample (variant limit)
 
 --limit N implies `--variant limit`, which writes ONLY to the `core_v4_limit` paths, so a
 limit run can never overwrite a full run. The sample is a plain independent slice: the
 first N rows of project/work/organization each, plus all locally available relations
-and citations (no FK-chasing). ROR and Cordis are still joined in full. _trim_works then runs exactly
-as in the full run, so a work with no matching relation is still dropped either way.
+and citations (no FK-chasing). ROR and Cordis are still joined in full.
 
 Prerequisites:
   - OpenAire staging (`python -m sources.dumps.openaire.staging`)
@@ -71,10 +65,10 @@ from common.database.duck.resources import add_resource_args, apply_duckdb_limit
 from common.log.logger import setup_logging
 from common.log.timer import log_run_time
 
-DEFAULT_WORK_CAP = 50_000_000
 CORDIS_DB_ENV = "CORE_V4_CORDIS_DB"  # dev only: read this Cordis duckdb instead of the configured full_projects_no_pdfs one
 DEFAULT_LIMIT = 1000  # `--variant limit` without --limit
-TIER_NAMES = {0: "project-linked", 1: "org-only"}
+UNLINKED_TIER = 2  # not NULL: merge_single and export_min reject a NULL link_tier
+TIER_NAMES = {0: "project-linked", 1: "org-only", UNLINKED_TIER: "unlinked"}
 
 
 @dataclass
@@ -83,7 +77,6 @@ class Paths:
     ror: Path
     cordis: Path
     out: Path  # core_v4 staging (output, rebuilt from scratch)
-    work_cap: int
     core_v2_geo: Optional[Path] = None  # legacy geolocations
     core_v2_pic: Optional[Path] = None  # legacy institution_pic, a SEPARATE file
     strict_columns: bool = False  # the configured (real) staging must have project.doi and work.countries, see check_staging_columns
@@ -92,13 +85,12 @@ class Paths:
 def resolve_paths(
     variant: str,
     staging_db: Optional[str] = None,
-    work_cap: Optional[int] = None,
     core_v2_geo: Optional[str] = None,
     core_v2_pic: Optional[str] = None,
     cordis_db: Optional[str] = None,
 ) -> Paths:
     """Config paths for `variant` ('full' or 'limit'). The limit variant only ever gets the
-    `core_v4_limit` output path; the cap comes from core_v4.work_cap (a quoted string)."""
+    `core_v4_limit` output path."""
     pipelines = get_pipeline_paths()
     if variant == "limit":
         out = pipelines["core_v4_limit"]["path_duck_staging_limit"]
@@ -107,7 +99,6 @@ def resolve_paths(
     block = pipelines["core_v4_limit" if variant == "limit" else "core_v4"]
     core_v2 = core_v2_geo or block.get("path_core_v2_geolocations")
     core_v2_pics = core_v2_pic or block.get("path_core_v2_institution_pic")
-    cap = work_cap if work_cap is not None else int(pipelines["core_v4"].get("work_cap", DEFAULT_WORK_CAP))
     return Paths(
         # a --staging-db override (tests, ad-hoc runs) or the limit variant stays tolerant about missing columns
         strict_columns=variant == "full" and staging_db is None,
@@ -120,7 +111,6 @@ def resolve_paths(
             or get_query_settings()["cordis"].queries["full_projects_no_pdfs"].path_duck
         ),
         out=Path(out),
-        work_cap=cap,
         core_v2_geo=Path(core_v2) if core_v2 else None,
         core_v2_pic=Path(core_v2_pics) if core_v2_pics else None,
     )
@@ -206,102 +196,69 @@ def _define_sources(con: duckdb.DuckDBPyConnection, limit: Optional[int]) -> Non
 
 
 # ---------------------------------------------------------------------------
-# 0. Seed, trimming works
+# 0. Seed
 # ---------------------------------------------------------------------------
-def _trim_works(con: duckdb.DuckDBPyConnection, work_cap: int) -> Dict[str, Any]:
-    """Builds _work_keep (id, tier, d, has_desc): the works to keep. Only narrow tables
-    (ids, tier, date, flag) are sorted; the wide work table is joined afterwards."""
+def _find_linked_works(con: duckdb.DuckDBPyConnection) -> None:
+    """Builds _work_link (id, tier): one row per work that a relation points at, with its lowest tier."""
     con.execute("""CREATE OR REPLACE TEMP TABLE _work_link AS
-           SELECT id, min(tier)::INTEGER AS tier FROM (
+           SELECT id, min(tier) AS tier FROM (
                SELECT target AS id, 0 AS tier FROM _src_relation
                WHERE sourceType = 'project' AND targetType = 'product' AND relType.name = 'produces'
                UNION ALL
                SELECT source AS id, 1 AS tier FROM _src_relation
                WHERE sourceType = 'product' AND targetType = 'organization' AND relType.name = 'hasAuthorInstitution'
            ) GROUP BY id""")
-    # d = publicationDate, NULL when in the future (bad dates, e.g. 2550-2999)
-    con.execute("""CREATE OR REPLACE TEMP TABLE _work_rank AS
-           SELECT l.id, l.tier,
-                  COALESCE(len(w.descriptions) > 0, false)                       AS has_desc,
-                  CASE WHEN w.publicationDate <= current_date THEN w.publicationDate END AS d
-           FROM _work_link l JOIN _src_work w ON w.id = l.id""")
-    con.execute(f"""CREATE OR REPLACE TEMP TABLE _work_keep AS
-            SELECT id, tier, d, has_desc FROM _work_rank
-            ORDER BY tier, d DESC NULLS LAST, has_desc DESC, id
-            LIMIT {work_cap}""")
-
-    total = _one(con, "SELECT count(*) FROM _src_work")
-    linked = _one(con, "SELECT count(*) FROM _work_rank")
-    kept = _one(con, "SELECT count(*) FROM _work_keep")
-    future = _one(
-        con,
-        "SELECT count(*) FROM _src_work w SEMI JOIN _work_link l ON l.id = w.id WHERE w.publicationDate > current_date",
-    )
-    per_tier = con.execute("""SELECT r.tier, count(*) AS total, count(k.id) AS kept
-           FROM _work_rank r LEFT JOIN _work_keep k ON k.id = r.id GROUP BY r.tier ORDER BY r.tier""").fetchall()
-    logging.info(
-        f"works in staging: {total:,} | linked (kept candidates): {linked:,} | "
-        f"unlinked, dropped: {total - linked:,} | future-dated (set to NULL): {future:,}"
-    )
-    tiers = {}
-    for tier, n_total, n_kept in per_tier:
-        tiers[tier] = {"total": n_total, "kept": n_kept}
-        logging.info(f"  tier {tier} ({TIER_NAMES.get(tier, '?')}): {n_total:,} works, {n_kept:,} kept")
-    cutoff = None
-    if kept < linked:
-        last_tier = _one(con, "SELECT max(tier) FROM _work_keep")
-        undated, cut_date = con.execute(
-            "SELECT count(*) FILTER (WHERE d IS NULL), min(d) FROM _work_keep WHERE tier = ?", [last_tier]
-        ).fetchone()
-        cut_date = None if undated else cut_date
-        on_date, kept_on_date = con.execute(
-            """SELECT count(*), count(k.id) FROM _work_rank r LEFT JOIN _work_keep k ON k.id = r.id
-               WHERE r.tier = ? AND r.d IS NOT DISTINCT FROM ?""",
-            [last_tier, cut_date],
-        ).fetchone()
-        cutoff = {"tier": last_tier, "date": cut_date, "on_date": on_date, "kept_on_date": kept_on_date}
-        logging.info(
-            f"cap {work_cap:,} binds: cutoff in tier {last_tier} ({TIER_NAMES.get(last_tier, '?')}), "
-            f"date {cut_date if cut_date is not None else 'undated'}: kept {kept_on_date:,} of {on_date:,} works "
-            "on that date (tie-break: has description, then id)"
-        )
-    else:
-        logging.info(f"cap {work_cap:,} does not bind: all {linked:,} linked works kept")
-    return {"total": total, "linked": linked, "kept": kept, "tiers": tiers, "cutoff": cutoff, "future": future}
 
 
-def _seed(con: duckdb.DuckDBPyConnection, work_cap: int) -> Dict[str, Any]:
-    stats = _trim_works(con, work_cap)
-
-    con.execute("CREATE OR REPLACE TABLE project AS SELECT * FROM _src_project")
-    con.execute(
-        "CREATE OR REPLACE TABLE organization AS "
-        "SELECT * REPLACE (norm_cc(countryCode) AS countryCode) FROM _src_organization"
-    )
-
-    # Join the kept ids to the wide table (no sort of the wide table). Future dates -> NULL,
-    # country codes normalised.
+def _work_columns_sql(con: duckdb.DuckDBPyConnection) -> str:
+    """The staging columns of work `w`, with future dates set to NULL and country codes normalised."""
     replace = "CASE WHEN w.publicationDate <= current_date THEN w.publicationDate END AS publicationDate"
     if _has_column(con, "openaire", "work", "countries"):
         replace += """, CASE WHEN w.countries IS NULL THEN NULL
             ELSE list_sort(list_distinct(list_transform(w.countries, x -> norm_cc(x)))) END AS countries"""
     else:
         logging.warning("OpenAire staging has no work.countries: nothing to normalise")
-    # link_tier (0 = project-linked, 1 = org-only) is the tier the trim ranked the work by; kept as the LAST column
-    con.execute(f"""CREATE OR REPLACE TABLE work AS
-            SELECT w.* REPLACE ({replace}), k.tier::SMALLINT AS link_tier
-            FROM _src_work w JOIN _work_keep k ON k.id = w.id""")
+    return f"w.* REPLACE ({replace})"
 
-    # Relation cascade: product-side relations only for kept works; all project -> organization. Rows whose project or
-    # organization endpoint is not in `project` / `organization` are dropped as well (dangling: nothing to serve them from).
+
+def _seed_work(con: duckdb.DuckDBPyConnection) -> None:
+    """The wide work rows are only streamed past the hash table of _work_link, never sorted or held in memory."""
+    _find_linked_works(con)
+    con.execute(f"""CREATE OR REPLACE TABLE work AS
+            SELECT {_work_columns_sql(con)}, coalesce(l.tier, {UNLINKED_TIER})::SMALLINT AS link_tier
+            FROM _src_work w LEFT JOIN _work_link l ON l.id = w.id""")
+
+
+def _count_works(con: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
+    total, future = con.execute(
+        "SELECT count(*), count(*) FILTER (WHERE publicationDate > current_date) FROM _src_work"
+    ).fetchone()
+    tiers = dict(con.execute("SELECT link_tier, count(*) FROM work GROUP BY link_tier ORDER BY link_tier").fetchall())
+    logging.info(f"works in staging: {total:,} | future-dated (set to NULL): {future:,}")
+    for tier, n in tiers.items():
+        logging.info(f"  tier {tier} ({TIER_NAMES[tier]}): {n:,} works")
+    return {"total": total, "future": future, "tiers": tiers}
+
+
+def _seed_project_and_organization(con: duckdb.DuckDBPyConnection) -> None:
+    con.execute("CREATE OR REPLACE TABLE project AS SELECT * FROM _src_project")
+    con.execute(
+        "CREATE OR REPLACE TABLE organization AS "
+        "SELECT * REPLACE (norm_cc(countryCode) AS countryCode) FROM _src_organization"
+    )
+
+
+def _seed_relation(con: duckdb.DuckDBPyConnection) -> Dict[str, int]:
+    """Copies the relations whose two endpoints were seeded. Returns how many rows a missing project or organization cost
+    (OpenAIRE references some that were never harvested)."""
     con.execute("""CREATE OR REPLACE TEMP VIEW _relation_cascade AS
            SELECT * FROM _src_relation WHERE sourceType = 'project' AND targetType = 'organization'
            UNION ALL
            SELECT * FROM _src_relation WHERE sourceType = 'project' AND targetType = 'product'
-             AND target IN (SELECT id FROM _work_keep)
+             AND target IN (SELECT id FROM work)
            UNION ALL
            SELECT * FROM _src_relation WHERE sourceType = 'product' AND targetType = 'organization'
-             AND source IN (SELECT id FROM _work_keep)""")
+             AND source IN (SELECT id FROM work)""")
     no_project = """(sourceType = 'project' AND source NOT IN (SELECT id FROM project))
                     OR (targetType = 'project' AND target NOT IN (SELECT id FROM project))"""
     no_org = """(sourceType = 'organization' AND source NOT IN (SELECT id FROM organization))
@@ -311,7 +268,6 @@ def _seed(con: duckdb.DuckDBPyConnection, work_cap: int) -> Dict[str, Any]:
                    count(*) FILTER (WHERE ({no_project}) OR ({no_org}))
             FROM _relation_cascade"""
     ).fetchone()
-    stats["dangling_endpoints"] = {"project": n_no_project, "organization": n_no_org, "dropped": n_dropped}
     logging.info(
         f"relation rows after the works cascade: {total:,}; dropped because the project is missing: {n_no_project:,}, "
         f"the organization is missing: {n_no_org:,} ({n_dropped:,} rows in all)"
@@ -320,9 +276,21 @@ def _seed(con: duckdb.DuckDBPyConnection, work_cap: int) -> Dict[str, Any]:
         f"""CREATE OR REPLACE TABLE relation AS
             SELECT * FROM _relation_cascade WHERE NOT (({no_project}) OR ({no_org}))"""
     )
+    return {"project": n_no_project, "organization": n_no_org, "dropped": n_dropped}
+
+
+def _seed_citation(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("""CREATE OR REPLACE TABLE citation AS
            SELECT * FROM _src_citation
-           WHERE citing IN (SELECT id FROM _work_keep) AND cited IN (SELECT id FROM _work_keep)""")
+           WHERE citing IN (SELECT id FROM work) AND cited IN (SELECT id FROM work)""")
+
+
+def _seed(con: duckdb.DuckDBPyConnection) -> Dict[str, Any]:
+    _seed_work(con)
+    stats = _count_works(con)
+    _seed_project_and_organization(con)
+    stats["dangling_endpoints"] = _seed_relation(con)
+    _seed_citation(con)
     for table in ("organization", "project", "work", "relation", "citation"):
         logging.info(f"  {table}: {_one(con, f'SELECT count(*) FROM {table}'):,} rows")
     return stats
@@ -647,9 +615,6 @@ def build(
     allow_missing_columns: bool = False,
 ) -> Dict[str, Any]:
     """Rebuilds `paths.out` from scratch. Returns the headline numbers (also logged)."""
-    if paths.work_cap < 1:
-        raise RuntimeError(f"work_cap must be >= 1, got {paths.work_cap}")
-
     # before the previous output is removed: an abort here leaves the last good staging alone
     probe = duckdb.connect()
     try:
@@ -684,10 +649,10 @@ def build(
         logging.info("--- Seeding core tables from OpenAire staging ---")
         t = datetime.now()
         _define_sources(con, limit)
-        work_cap = paths.work_cap
-        result["work_cap"] = work_cap
-        logging.info(f"work cap: {work_cap:,}")
-        result["seed"] = _seed(con, work_cap)
+        # Lets DuckDB write the big tables without buffering them in order. After the sources: the limit sample takes the
+        # first N rows, which needs the order.
+        con.execute("SET preserve_insertion_order=false")
+        result["seed"] = _seed(con)
         log_run_time(t)
 
         logging.info("--- Merging ROR into organization ---")
@@ -722,7 +687,7 @@ def build(
                WHERE (r.targetType = 'product' AND r.target NOT IN (SELECT id FROM work))
                   OR (r.sourceType = 'product' AND r.source NOT IN (SELECT id FROM work))""",
         )
-        logging.info(f"relation rows pointing at a dropped work (must be 0): {dangling:,}")
+        logging.info(f"relation rows pointing at a missing work (must be 0): {dangling:,}")
         result["dangling_relations"] = dangling
         dangling_endpoints = _one(
             con,
@@ -741,7 +706,7 @@ def build(
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Core v4 transformation: seed from OpenAire staging (trimming works), merge in ROR + Cordis."
+        description="Core v4 transformation: seed from OpenAire staging, merge in ROR + Cordis."
     )
     parser.add_argument(
         "--variant",
@@ -784,12 +749,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         help="run although the OpenAire staging lacks project.doi / work.countries (their steps are skipped with a WARNING). "
         "Without it the full run aborts: rebuild the staging (stage_openaire_dump) instead.",
     )
-    parser.add_argument(
-        "--work-cap",
-        type=int,
-        default=None,
-        help=f"max works to keep (default: config core_v4.work_cap, {DEFAULT_WORK_CAP:,})",
-    )
     add_resource_args(parser, default_threads=32)
     args = parser.parse_args(argv)
 
@@ -801,7 +760,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     limit = args.limit if args.limit else (DEFAULT_LIMIT if variant == "limit" else None)
 
     setup_logging("transformation", "core_v4")
-    paths = resolve_paths(variant, args.staging_db, args.work_cap, args.core_v2_geo, args.core_v2_pic, args.cordis_db)
+    paths = resolve_paths(variant, args.staging_db, args.core_v2_geo, args.core_v2_pic, args.cordis_db)
 
     logging.info(f"CORE V4 TRANSFORMATION ({variant})")
     logging.info(f"Target:              {paths.out}")
@@ -810,7 +769,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     logging.info(f"Cordis:              {paths.cordis}")
     logging.info(f"core_v2 geolocation: {paths.core_v2_geo}")
     logging.info(f"core_v2 institution_pic: {paths.core_v2_pic}")
-    logging.info(f"Work cap:            {paths.work_cap:,} (config / --work-cap)")
     logging.info(f"Resources:           {args.mem_mb:,} MB, {args.threads} threads")
     if limit:
         logging.info(f"LIMIT mode: {limit} projects")

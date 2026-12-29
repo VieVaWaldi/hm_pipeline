@@ -1,4 +1,6 @@
 rule core_v4_dch:
+    wildcard_constraints:
+        entity="project",
     input:
         CORE_V4_PATHS["staging"],
         _core_v4_after_nllb,
@@ -20,3 +22,26 @@ rule core_v4_dch:
     shell:
         "python -m pipelines.core_v4.enrichment.dch_classification {params.args} {params.untranslated} "
         "&> {log} && touch {output}"
+
+
+rule core_v4_dch_works:
+    # Many short jobs on any A100: each reads one file of English works. Shard 0 has the newest works, to run it first add
+    #   --prioritize .snakemake/sentinels/enrichment/core_v4/dch/work/s0of60.done
+    input:
+        _core_v4_success("english_works", "work"),
+    output:
+        temp(_core_v4_sentinel("dch", entity="work")),
+    params:
+        variant=CORE_V4_VARIANT,
+    resources:
+        slurm_partition="gpu,gpu-test",
+        gres="gpu:a100:1",
+        cpus_per_task=8,
+        mem_mb=32000,
+        runtime=120,
+    log:
+        _core_v4_log("dch", entity="work"),
+    shell:
+        "HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "
+        "python -m pipelines.core_v4.enrichment.dch_classification --variant {params.variant} --entity work "
+        "--shard {wildcards.shard}/{wildcards.n} &> {log} && touch {output}"

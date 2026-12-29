@@ -194,18 +194,22 @@ def duckdb_memory_limit() -> Optional[str]:
     return f"{max(int(mb * DUCKDB_MEM_SHARE), DUCKDB_MEM_MIN_MB)}MB"
 
 
+def limit_memory(con: duckdb.DuckDBPyConnection) -> None:
+    """Caps DuckDB's memory to the SLURM allocation when known (see duckdb_memory_limit)."""
+    limit = duckdb_memory_limit()
+    if limit:
+        con.execute(f"SET memory_limit = '{limit}'")
+        logging.info(f"duckdb memory_limit = {limit}")
+
+
 def open_staging(db_path: Optional[Union[str, Path]] = None) -> duckdb.DuckDBPyConnection:
-    """Read-only connection to the core_v4 staging duckdb (enrichments never write to it).
-    Caps DuckDB's memory to the SLURM allocation when known (see duckdb_memory_limit)."""
+    """Read-only connection to the core_v4 staging duckdb (enrichments never write to it), with limit_memory."""
     if db_path is None:
         from common.config.pipelines import get_pipeline_paths
 
         db_path = get_pipeline_paths()["core_v4"]["path_duck_staging"]
     con = duckdb.connect(str(db_path), read_only=True)
-    limit = duckdb_memory_limit()
-    if limit:
-        con.execute(f"SET memory_limit = '{limit}'")
-        logging.info(f"duckdb memory_limit = {limit}")
+    limit_memory(con)
     return con
 
 

@@ -93,7 +93,7 @@ def test_empty_output_reads_with_schema(tmp_path):
 
 
 def test_schemas_cover_every_contract_output():
-    assert set(SCHEMAS) == {"nllb", "nllb/seen", "topics", "theme", "dch", "minorities", "pillars", "geolocation", "regions"}
+    assert set(SCHEMAS) == {"nllb", "nllb/seen", "language", "topics", "theme", "dch", "minorities", "pillars", "geolocation", "regions"}
     for name in SCHEMAS:  # each schema builds an empty relation
         out = SideOutput("/nonexistent", name, "project")
         duckdb.sql(out.read_all_sql())

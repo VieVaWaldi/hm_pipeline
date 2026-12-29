@@ -14,7 +14,7 @@ def _core_v4_sentinels(wildcards):
 rule core_v4_success:
     localrule: True
     wildcard_constraints:
-        name="|".join([*CORE_V4_TEXT_ENRICHMENTS, "regions"]),  # geolocation writes its own _SUCCESS
+        name="|".join([*CORE_V4_TEXT_ENRICHMENTS, "regions", "language"]),  # geolocation writes its own _SUCCESS
     input:
         _core_v4_sentinels,
     output:

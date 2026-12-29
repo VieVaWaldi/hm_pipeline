@@ -13,6 +13,7 @@ Usage (login node):
     uv run python -m enrichment.nllb_translator.download                      # LID + 600M + 1.3B, float16
     uv run python -m enrichment.nllb_translator.download --models 600M --quantization int8_float16
     uv run python -m enrichment.nllb_translator.download --skip-ct2           # HF weights only
+    uv run python -m enrichment.nllb_translator.download --lid-only           # only the language model
 """
 
 import argparse
@@ -39,7 +40,7 @@ SPM_FILE = "sentencepiece.bpe.model"
 
 DOWNLOAD_HINT = (
     "Compute nodes have no internet access. Download once on the login node:\n"
-    "    uv run python -m enrichment.nllb_translator.download"
+    "    uv run python -m enrichment.nllb_translator.download  (--lid-only for just the language model)"
 )
 
 
@@ -123,13 +124,15 @@ def main(argv: Optional[list] = None) -> None:
     parser.add_argument("--models", nargs="+", default=list(NLLB_REPOS), choices=list(NLLB_REPOS))
     parser.add_argument("--quantization", default=DEFAULT_QUANTIZATION, help="CTranslate2 weight type")
     parser.add_argument("--skip-ct2", action="store_true")
-    parser.add_argument("--skip-lid", action="store_true")
+    lid = parser.add_mutually_exclusive_group()
+    lid.add_argument("--skip-lid", action="store_true")
+    lid.add_argument("--lid-only", action="store_true", help="only the language model, no NLLB model")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
     if not args.skip_lid:
         download_lid()
-    for key in args.models:
+    for key in [] if args.lid_only else args.models:
         download_hf(key)
         if not args.skip_ct2:
             convert_ct2(key, args.quantization)

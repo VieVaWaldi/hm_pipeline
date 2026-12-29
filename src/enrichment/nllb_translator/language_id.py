@@ -63,16 +63,20 @@ class LanguageIdentifier:
         line = clean_for_lid(text)
         if len(line) < MIN_CHARS:
             return None, 0.0
+        label, prob = self._predict_line(line)
+        if label and not script_consistent(label, line):
+            # Many Capital Letters make fastText call English titles Korean or Cantonese: try once more without them.
+            label, prob = self._predict_line(line.lower())
+        return (label, prob) if label and script_consistent(label, line) else (None, 0.0)
+
+    def _predict_line(self, line: str) -> Tuple[Optional[str], float]:
         # model.f.predict instead of model.predict: the python wrapper calls
         # np.array(..., copy=False), which raises under numpy >= 2.
         pairs = self._model.f.predict(line + "\n", 1, 0.0, "strict")
-        if not pairs:
+        if not pairs:  # no word the model can use
             return None, 0.0
         prob, label = pairs[0]
-        label = label.removeprefix("__label__")
-        if not script_consistent(label, line):
-            return None, 0.0
-        return label, min(float(prob), 1.0)
+        return label.removeprefix("__label__"), min(float(prob), 1.0)
 
     def predict_batch(self, texts: Sequence[Optional[str]]) -> List[Tuple[Optional[str], float]]:
         return [self.predict(t) for t in texts]

@@ -144,3 +144,28 @@ def test_caps_lowercased_before_translation():
     tr = make_translator()
     out = tr.translate(["PERAN MOTIVASI BERWIRAUSAHA MEMODERASI PENGARUH"], ["deu_Latn"])
     assert out[0] == "EN(peran motivasi berwirausaha memoderasi pengaruh)"
+
+
+def test_lid_only_downloads_no_nllb_model(monkeypatch):
+    calls = []
+    monkeypatch.setattr(download, "download_lid", lambda: calls.append("lid"))
+    monkeypatch.setattr(download, "download_hf", lambda key: calls.append(key))
+    download.main(["--lid-only"])
+    assert calls == ["lid"]
+
+
+def make_identifier(predict):
+    """A LanguageIdentifier without the real model: `predict` maps a line to fastText's [(probability, label)]."""
+    model = type("Model", (), {"predict": staticmethod(lambda line, *_: predict(line))})
+    lid = LanguageIdentifier.__new__(LanguageIdentifier)
+    lid._model = type("FastText", (), {"f": model})
+    return lid
+
+
+def test_title_case_mislabelled_as_korean_is_identified_in_lower_case():
+    lid = make_identifier(lambda line: [(0.9, "__label__eng_Latn" if line.islower() else "__label__kor_Hang")])
+    assert lid.predict("Vulvar Endometriosis in the Mons Pubis: A Case Report") == ("eng_Latn", 0.9)
+
+
+def test_no_answer_from_the_model_is_no_language():
+    assert make_identifier(lambda line: []).predict("a text that is long enough") == (None, 0.0)

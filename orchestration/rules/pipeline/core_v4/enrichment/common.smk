@@ -8,6 +8,7 @@ CORE_V4_ORGANIZATION_ENRICHMENTS = ["regions", "geolocation"]
 # That is about 2 h per shard for 50M works. The runtime in nllb.smk is at least 3 times that, for slower GPUs.
 CORE_V4_DEFAULT_SHARDS = {
     "nllb": {"project": 4, "work": 18},
+    "language": {"work": 4},  # few, because each shard scans the whole works table
     "topics": {"project": 8, "work": 40},
     "minorities": {"project": 8, "work": 40},
     "pillars": {"project": 8, "work": 40},

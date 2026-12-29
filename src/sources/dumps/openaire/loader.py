@@ -58,7 +58,7 @@ from sources.dumps.openaire.schema import (
 # just the old duplicate mirrored copies.
 RELATION_DIRS = ["product_hasAuthorInstitution", "project_produces", "project_hasParticipant"]
 
-FOLDER_FIELDS = {
+EXPECTED_FIELDS_PER_FOLDER = {
     "organization": {*ORGANIZATION},
     "project": {*PROJECT},
     "publication": {*WORK, *WORK_NOT_LOADED},
@@ -69,7 +69,7 @@ FOLDER_FIELDS = {
 SCHEMA_CHECK_FILES = 20
 
 
-def _files(folder: Path, limit: int) -> list[Path]:
+def _list_dump_files(folder: Path, limit: int) -> list[Path]:
     """All files of the folder sorted by name, or (if limit > 0) only the first `limit`."""
     files = sorted(folder.glob("*.json.gz"))
     if not files:
@@ -77,42 +77,42 @@ def _files(folder: Path, limit: int) -> list[Path]:
     return files[:limit] if limit > 0 else files
 
 
-def _file_list(files: list[Path]) -> str:
+def _paths_to_sql_list(files: list[Path]) -> str:
     quoted = ", ".join(f"'{f}'" for f in files)
     return f"[{quoted}]"
 
 
-def _json_source(source: Path, folders: list[str], limit: int) -> str:
+def _files_to_load_as_sql(source: Path, folders: list[str], limit: int) -> str:
     """Returns a DuckDB read_json() source arg: one glob per folder, or (if limit > 0)
     the first `limit` files of each folder."""
     if limit <= 0:
-        return _file_list([source / folder / "*.json.gz" for folder in folders])
-    return _file_list([file for folder in folders for file in _files(source / folder, limit)])
+        return _paths_to_sql_list([source / folder / "*.json.gz" for folder in folders])
+    return _paths_to_sql_list([file for folder in folders for file in _list_dump_files(source / folder, limit)])
 
 
-def _columns(schema: dict[str, str]) -> str:
+def _schema_to_sql_columns(schema: dict[str, str]) -> str:
     """Renders a dict of schema.py as the columns argument of read_json()."""
     columns = ", ".join(f"'{name}': '{duckdb_type}'" for name, duckdb_type in schema.items())
     return f"columns={{{columns}}}"
 
 
-def _fields_in_files(files: list[Path]) -> set[str]:
+def _read_field_names_from_sample(files: list[Path]) -> set[str]:
     """The top-level field names DuckDB finds in a sample spread evenly over the files."""
     sample = files[:: math.ceil(len(files) / SCHEMA_CHECK_FILES)]
     with duckdb.connect() as con:
         described = con.execute(f"""
-            DESCRIBE SELECT * FROM read_json({_file_list(sample)},
+            DESCRIBE SELECT * FROM read_json({_paths_to_sql_list(sample)},
                 format='newline_delimited', compression='gzip', union_by_name=true)
         """).fetchall()
     return {row[0] for row in described}
 
 
-def check_schema(source: Path, limit: int) -> None:
+def stop_if_schema_changed(source: Path, limit: int) -> None:
     """With given columns, DuckDB silently ignores a new field and fills a removed one with null."""
     logging.info("--- Checking the fields of the dump ---")
     changed = False
-    for folder, expected in FOLDER_FIELDS.items():
-        found = _fields_in_files(_files(source / folder, limit))
+    for folder, expected in EXPECTED_FIELDS_PER_FOLDER.items():
+        found = _read_field_names_from_sample(_list_dump_files(source / folder, limit))
         unknown = sorted(found - expected)
         missing = sorted(expected - found - {*RELATION_OPTIONAL})
         if unknown or missing:
@@ -122,7 +122,7 @@ def check_schema(source: Path, limit: int) -> None:
         log_and_exit("OpenAIRE changed its schema. Nothing was loaded, update schema.py first")
 
 
-def _log_table(con, table: str, start: datetime) -> None:
+def _log_row_count_and_time(con, table: str, start: datetime) -> None:
     log_run_time(start)
     count = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     logging.info(f"{table} rows: {count:,}")
@@ -133,10 +133,10 @@ def load_organization(con, source: Path, limit: int) -> None:
     start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE organization AS
-        SELECT * FROM read_json({_json_source(source, ["organization"], limit)},
-            format='newline_delimited', compression='gzip', {_columns(ORGANIZATION)})
+        SELECT * FROM read_json({_files_to_load_as_sql(source, ["organization"], limit)},
+            format='newline_delimited', compression='gzip', {_schema_to_sql_columns(ORGANIZATION)})
     """)
-    _log_table(con, "organization", start)
+    _log_row_count_and_time(con, "organization", start)
 
 
 def load_project(con, source: Path, limit: int) -> None:
@@ -144,10 +144,10 @@ def load_project(con, source: Path, limit: int) -> None:
     start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE project AS
-        SELECT * FROM read_json({_json_source(source, ["project"], limit)},
-            format='newline_delimited', compression='gzip', {_columns(PROJECT)})
+        SELECT * FROM read_json({_files_to_load_as_sql(source, ["project"], limit)},
+            format='newline_delimited', compression='gzip', {_schema_to_sql_columns(PROJECT)})
     """)
-    _log_table(con, "project", start)
+    _log_row_count_and_time(con, "project", start)
 
 
 def load_work(con, source: Path, limit: int) -> None:
@@ -156,10 +156,10 @@ def load_work(con, source: Path, limit: int) -> None:
     start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE work AS
-        SELECT * FROM read_json({_json_source(source, ["publication"], limit)},
-            format='newline_delimited', compression='gzip', {_columns(WORK)})
+        SELECT * FROM read_json({_files_to_load_as_sql(source, ["publication"], limit)},
+            format='newline_delimited', compression='gzip', {_schema_to_sql_columns(WORK)})
     """)
-    _log_table(con, "work", start)
+    _log_row_count_and_time(con, "work", start)
 
 
 def load_relation(con, source: Path, limit: int) -> None:
@@ -170,8 +170,8 @@ def load_relation(con, source: Path, limit: int) -> None:
     con.execute(f"""
         CREATE OR REPLACE TABLE relation AS
         SELECT r.*
-        FROM read_json({_json_source(source, RELATION_DIRS, limit)},
-            format='newline_delimited', compression='gzip', {_columns(RELATION)}) r
+        FROM read_json({_files_to_load_as_sql(source, RELATION_DIRS, limit)},
+            format='newline_delimited', compression='gzip', {_schema_to_sql_columns(RELATION)}) r
         WHERE r.relType.type IN ('affiliation', 'outcome', 'participation')
           AND (
               (r.sourceType = 'product' AND r.source IN (SELECT id FROM work))
@@ -179,7 +179,7 @@ def load_relation(con, source: Path, limit: int) -> None:
               OR (r.sourceType != 'product' AND r.targetType != 'product')
           )
     """)
-    _log_table(con, "relation", start)
+    _log_row_count_and_time(con, "relation", start)
     type_dist = con.execute("""
         SELECT relType.type, COUNT(*) as cnt
         FROM relation
@@ -196,10 +196,10 @@ def load_citation(con, source: Path, limit: int) -> None:
     con.execute(f"""
         CREATE OR REPLACE TABLE citation AS
         SELECT source AS citing, target AS cited
-        FROM read_json({_json_source(source, ["product_Cites"], limit)},
-            format='newline_delimited', compression='gzip', {_columns(CITATION)})
+        FROM read_json({_files_to_load_as_sql(source, ["product_Cites"], limit)},
+            format='newline_delimited', compression='gzip', {_schema_to_sql_columns(CITATION)})
     """)
-    _log_table(con, "citation", start)
+    _log_row_count_and_time(con, "citation", start)
 
 
 def log_samples(con) -> None:
@@ -231,7 +231,7 @@ def run_loader(limit: int = 0, mem_mb: int = DEFAULT_MEM_MB, threads: int = 32):
     logging.info(f"Limit: {limit if limit > 0 else 'none (full load)'} files/entity")
 
     start = datetime.now()
-    check_schema(source, limit)
+    stop_if_schema_changed(source, limit)
 
     con = create_duck_connection(str(db))
     apply_duckdb_limits(con, mem_mb, threads)

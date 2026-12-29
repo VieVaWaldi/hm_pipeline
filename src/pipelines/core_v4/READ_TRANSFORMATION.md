@@ -14,9 +14,9 @@ Tables are seeded first, then columns are added (no new tables). It differs from
 
 | | core_v3 | core_v4 |
 |---|---|---|
-| works | all 218M copied | trimmed **at seed time** to `work_cap` (default 50M), unlinked works never copied; `link_tier` column |
-| relation | all | only product-side relations of kept works; all project -> organization; rows with a missing project / organization endpoint dropped |
-| citation | not loaded | `citing`, `cited`; only rows where both works are kept |
+| works | all 218M copied | all 218M copied; `link_tier` column |
+| relation | all | only product-side relations of existing works; all project -> organization; rows with a missing project / organization endpoint dropped |
+| citation | not loaded | `citing`, `cited`; only rows where both works exist |
 | countries | as found | `common.countries` (organization.countryCode, work.countries) |
 | ROR | `geolocation = [lat, lng]` (a `[NULL, NULL]` array when ROR has none) | same order, but NULL when ROR has no coordinates, plus `geolocation_source` |
 | Cordis project match | `grantId = id_original` | same, plus a DOI fallback |
@@ -27,7 +27,7 @@ Tables are seeded first, then columns are added (no new tables). It differs from
 Usage:
 
 ```
-python -m pipelines.core_v4.transformation [--variant full|limit] [--staging-db PATH] [--limit N] [--work-cap N]
+python -m pipelines.core_v4.transformation [--variant full|limit] [--staging-db PATH] [--limit N]
                                            [--core-v2-geo PATH] [--core-v2-pic PATH] [--allow-missing-columns] [--mem-mb M] [--threads T]
 ```
 
@@ -41,47 +41,34 @@ tolerant (tests, ad-hoc runs) but log a WARNING naming each skipped step. A miss
 `--mem-mb` / `--threads` are the shared `common.database.duck.resources` flags. `--limit N` implies `--variant limit`; `--variant full`
 together with `--limit` is rejected. `--variant limit` without `--limit` uses N = 1000.
 
-## 1. Seed and work trim
+## 1. Seed
 
-`organization`, `project`, `relation` and `citation` come from the OpenAire staging. `work` is never copied whole:
+`organization`, `project`, `relation` and `citation` come from the OpenAire staging. Every work is kept, with or without a relation.
 
 1. `_work_link`: one row per work that a relation points at. Tier 0 = `project -produces-> product`,
-   tier 1 = `product -hasAuthorInstitution-> organization` (tier 0 wins when both). Works without a relation are not in it.
-2. `_work_rank` (narrow: id, tier, has_desc, d): joined to staging `work` for `len(descriptions) > 0` and
-   `publicationDate`. `d` is the date, or NULL when the date is after `current_date` (bad dates: 16,879 works were dated after 2026,
-   up to 2999; without this they would sort as "newest").
-3. `_work_keep`: `ORDER BY tier, d DESC NULLS LAST, has_desc DESC, id LIMIT work_cap`. `id` (a hash, unique) makes the order total, so
-   the works on the cutoff date are chosen the same way on every run. Preferring works with a description matters for NLLB and the
-   text enrichments.
-4. `work` = staging `work` joined to `_work_keep` (no sort of the wide table). `publicationDate` is set to NULL for future dates,
+   tier 1 = `product -hasAuthorInstitution-> organization` (tier 0 wins when both).
+2. `work` = staging `work` left joined to `_work_link` (the wide table is only streamed). `publicationDate` is set to NULL when it is after
+   `current_date` (bad dates, up to 2999: 16,879 works were dated after 2026),
    `countries` normalised (`list_sort(list_distinct(norm_cc(...)))`, invalid codes dropped). **`link_tier SMALLINT`** is added as
-   the last column: the tier of `_work_link` (0 = project-linked, 1 = org-only).
-5. `relation` = all project -> organization rows (hasParticipant), plus product-side rows only for kept works. Rows whose project
+   the last column: 0 = project-linked, 1 = org-only, 2 = unlinked.
+3. `relation` = all project -> organization rows (hasParticipant), plus the product-side rows whose work exists. Rows whose project
    or organization endpoint is missing from `project` / `organization` are dropped too (the OpenAire staging has such dangling references:
    a project or organization that is referenced but was never harvested); the log prints how many rows lost the project, the
    organization, and how many rows in all (`result["seed"]["dangling_endpoints"]`). The final verification logs the number of
-   relation rows that point at a dropped work and at a missing project / organization (both must be 0).
-6. `citation` (`citing`, `cited`) = only the rows where both works are in `_work_keep`.
+   relation rows that point at a missing work and at a missing project / organization (both must be 0).
+4. `citation` (`citing`, `cited`) = only the rows where both works exist.
 
-The log prints works in staging, linked, dropped as unlinked, future-dated, total/kept per tier, and where the cutoff falls
-(tier, date, kept of the works on that date).
+The log prints works in staging, future-dated works, and works per tier.
 
-`work_cap` is `core_v4.work_cap` in `config/pipelines.yaml` (a quoted string, because `SourcePaths` only takes string values under
-keys not starting with `path_`); `--work-cap` overrides it.
-
-### Expected yield at 50M (Phase 1)
+### Expected yield (Phase 1)
 
 | | works |
 |---|---|
 | in staging | 218,421,450 |
-| tier 0 (project-linked): project + org 4,558,270, project only 443,603 | 5,001,873, all kept |
-| tier 1 (org only) | 115,456,657 in total, 44,998,127 kept |
-| unlinked (`neither`) | 97,962,920, dropped |
-| cutoff | tier 1, 2018-05-01: 106,004 works on that date, 103,254 fit (2,750 dropped, the ones without description and with the highest ids go first) |
-| dated in the future, set to NULL | at most 16,879 (only matters for those linked to a project or organization) |
-
-Kept works with a title 99.99%, with a description about 74%, with a valid date 99.5%. Re-measure the cutoff on prod: NULLing
-future dates and the description tie-break change which works are on the boundary, not how many are kept.
+| tier 0 (project-linked): project + org 4,558,270, project only 443,603 | 5,001,873 |
+| tier 1 (org only) | 115,456,657 |
+| tier 2 (unlinked) | 97,962,920 |
+| dated in the future, set to NULL | 16,879 |
 
 ## 2. Country codes
 
@@ -188,20 +175,18 @@ country only, 500 unknown): 45,000 usable pic rows, all resolving to an `institu
 
 Writes only to `core_v4_limit.path_duck_staging_limit`. The sample is a plain slice: the first N rows each of project, work and
 organization, plus all relations and citations. The three slices are independent, so they rarely belong together. From there
-everything runs as in the full run, with the same `work_cap`: works without a relation and relations to rows outside the slice
-are dropped. Ending up with few or 0 works is normal.
+everything runs as in the full run: relations to rows outside the slice are dropped, so ending up with few or 0 of them is normal.
 
 ROR and Cordis are joined in full (attached, never copied). The full-run tests cover everything else.
 
 ## Tests
 
 `ENV=dev uv run pytest tests/pipelines/core_v4/test_transformation.py`. They build tiny OpenAire staging, ROR and Cordis
-duckdb files in a tmp dir. Covered: `link_tier` (values, last column, follows the trim), dangling relations dropped and counted,
-the required-column check (abort in the full variant, `--allow-missing-columns`, warning in the limit variant / with `--staging-db`), tiers, unlinked works dropped, cap ordering, undated last, deterministic tie-break at the cutoff
-date (also with reversed insertion order), future dates nulled, relation cascade, country normalisation, rebuild from scratch, ROR
+duckdb files in a tmp dir. Covered: `link_tier` (values, last column), dangling relations dropped and counted,
+the required-column check (abort in the full variant, `--allow-missing-columns`, warning in the limit variant / with `--staging-db`), every work kept exactly once, future dates nulled, relations and citations to missing works dropped, country normalisation, rebuild from scratch, ROR
 `[lat, lng]`, PIC before name+country, name-only never matches, no match without country, relation columns only on existing
 relations, DOI fallback, addresses only on matched orgs, Cordis coordinates only when geolocation was NULL, institution choice, the
-org-level PIC pass, the core_v2 tier (PIC first, digits only, standard/unambiguous PICs only via the flag columns, name fallback for institutions without a usable PIC, no or incomplete pic file, missing files, config keys and CLI overrides), the limit sample (plain slice, 0 works possible) and that a limit run never writes to the full path.
+org-level PIC pass, the core_v2 tier (PIC first, digits only, standard/unambiguous PICs only via the flag columns, name fallback for institutions without a usable PIC, no or incomplete pic file, missing files, config keys and CLI overrides), the limit sample (plain slice) and that a limit run never writes to the full path.
 
 ## Not done / open
 

@@ -22,7 +22,7 @@ Every side output without a `_SUCCESS` blocks assembly unless named in --skip; a
 all and its columns keep their defaults, so runs without the GPU steps produce the same schema.
 
 Staging fingerprint: every `_SUCCESS` records which staging (id set) the enrichment ran against (enrichment/fingerprint.py).
-A side output computed against a different staging (a rebuild with another --limit / --work-cap / dump) blocks assembly
+A side output computed against a different staging (a rebuild with another --limit / dump) blocks assembly
 with a message naming it, unless it is listed in --allow-stale. --allow-stale nllb keeps the cached translations: rows whose
 id is still in staging get them, the others are simply not translated (the translation is not recomputed, so a text that
 changed under the same id keeps its old translation).

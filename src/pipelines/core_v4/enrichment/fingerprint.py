@@ -2,7 +2,7 @@
 Staging fingerprint: how a side output says which staging it was computed against.
 
 Side outputs are never cleared when the staging duckdb is rebuilt (a rebuild with another `--limit` or
-`--work-cap` leaves the old rows behind). Each enrichment therefore records, in its `_SUCCESS` file, a
+dump leaves the old rows behind). Each enrichment therefore records, in its `_SUCCESS` file, a
 fingerprint of the id set it processed, and assemble compares it with the current staging.
 
 A stamp is `{"n": row count, "sum": sum of the ids, "xor": xor of the ids}` (ids are UBIGINT hashes, so

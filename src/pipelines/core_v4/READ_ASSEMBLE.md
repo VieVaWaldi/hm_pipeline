@@ -33,7 +33,7 @@ uv run python -m pipelines.core_v4.assemble --entity work --mem-mb 240000 --thre
   message listing every side output that differs, or that has an empty marker from before fingerprints existed, unless it is
   named in `--allow-stale` (same names as `--skip`). Allowed stale outputs are still applied by id, with a WARNING: ids no
   longer in staging are ignored, new ids get no result. `--allow-stale nllb` is the one to know: it reuses the expensive
-  cached translations of a staging that was rebuilt (e.g. another `--limit` or `--work-cap`) for every row whose id is still
+  cached translations of a staging that was rebuilt (e.g. another `--limit` or dump) for every row whose id is still
   there; the risk is a row whose text changed under the same id keeping its old translation. Not covered by the fingerprint:
   same ids, changed text.
 - Side outputs whose dir has no `_SUCCESS` (nllb also needs `nllb/seen`) stop the run and are listed in the error. `--skip nllb,dch`
@@ -54,7 +54,7 @@ Staging columns keep their name and position; the columns below are replaced in 
 | table | column | type | source / rule | default when missing or skipped |
 |---|---|---|---|---|
 | project | `title`, `summary` | as staging | `COALESCE(nllb.text_en, original)` per field | original |
-| work | `link_tier` | SMALLINT | staging (0 = project-linked, 1 = org-only), passed through | |
+| work | `link_tier` | SMALLINT | staging (0 = project-linked, 1 = org-only, 2 = unlinked), passed through | |
 | work | `title` | as staging | `COALESCE(nllb.text_en, original)` | original |
 | work | `descriptions` | `VARCHAR[]` | element 1 replaced by nllb field `description`; elements 2.. untouched | original |
 | project, work | `is_translated` | BOOLEAN | id has any field (also acronym, keywords, subjects, container, ...) in the nllb side output | false |

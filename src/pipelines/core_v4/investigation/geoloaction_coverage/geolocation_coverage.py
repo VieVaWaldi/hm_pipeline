@@ -4,7 +4,7 @@ Question: how many organisations get coordinates from each FREE tier of the core
 (ROR -> Cordis -> core_v2), and above all how many PROJECTS have participating organisations with
 coordinates? A collaboration on a map needs at least two geolocated participants per project.
 
-The coordinate tiers of src/pipelines/core_v4/transformation.py are reproduced at organisation level,
+The coordinate tiers of src/pipelines/core_v4/transformation/transformation.py are reproduced at organisation level,
 WITHOUT running the transformation (no work trim, no relation writes, no big copies). The SQL below is
 copied from transformation.py, cordis_merge.py and core_v2_geolocation.py; the comments name the function it
 comes from. It deliberately does NOT import transformation.py, so it keeps working while that file changes.

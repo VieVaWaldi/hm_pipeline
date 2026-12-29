@@ -16,5 +16,5 @@ rule core_v4_transformation:
     log:
         str(LOGGING_PATH / f"core_v4_transformation{CORE_V4_SUFFIX}.log"),
     shell:
-        "python -m pipelines.core_v4.transformation {params.limit_flag} "
+        "python -m pipelines.core_v4.transformation.transformation {params.limit_flag} "
         "--mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"

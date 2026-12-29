@@ -11,6 +11,9 @@ Loads 5 tables in order:
 
 Target: single openaire.duckdb file.
 
+The columns come from schema.py. Before anything is loaded, a few files per folder are compared with
+it, and the loader stops if OpenAIRE changed its fields.
+
 Pass --limit N to load only the first N files (sorted) per entity directory
 instead of the full dump — a fast local test load. Omit it (or --limit 0) for
 a full production load. With a small --limit, `relation` will likely come out
@@ -21,27 +24,28 @@ root README's.
 
 import argparse
 import logging
+import math
 from datetime import datetime
 from pathlib import Path
 
+import duckdb
+
 from common.database.duck.create_connection import create_duck_connection
+from common.database.duck.resources import DEFAULT_MEM_MB, add_resource_args, apply_duckdb_limits
+from common.errors.error_handling import log_and_exit
 from common.file_handling.file_utils import ensure_path_exists
 from common.config.dumps import get_dumps_paths
 from common.log.logger import setup_logging
 from common.log.timer import log_run_time
-
-
-def _json_source(entity_dir: Path, limit: int) -> str:
-    """Returns a DuckDB read_json() source arg: the full glob, or (if limit > 0)
-    a literal list of the first `limit` files sorted by name."""
-    if limit <= 0:
-        return f"'{entity_dir}/*.json.gz'"
-
-    files = sorted(entity_dir.glob("*.json.gz"))[:limit]
-    if not files:
-        raise FileNotFoundError(f"No *.json.gz files found in {entity_dir}")
-    quoted = ", ".join(f"'{f}'" for f in files)
-    return f"[{quoted}]"
+from sources.dumps.openaire.schema import (
+    CITATION,
+    ORGANIZATION,
+    PROJECT,
+    RELATION,
+    RELATION_OPTIONAL,
+    WORK,
+    WORK_NOT_LOADED,
+)
 
 
 # Dumps from 2026-06 onward split the old unified relation/ directory into one
@@ -54,26 +58,68 @@ def _json_source(entity_dir: Path, limit: int) -> str:
 # just the old duplicate mirrored copies.
 RELATION_DIRS = ["product_hasAuthorInstitution", "project_produces", "project_hasParticipant"]
 
+FOLDER_FIELDS = {
+    "organization": {*ORGANIZATION},
+    "project": {*PROJECT},
+    "publication": {*WORK, *WORK_NOT_LOADED},
+    **{folder: {*RELATION} for folder in RELATION_DIRS},
+    "product_Cites": {*RELATION},
+}
 
-def _relation_json_source(source: Path, limit: int) -> str:
-    """Same contract as _json_source, but unions RELATION_DIRS instead of a
-    single directory."""
-    if limit <= 0:
-        quoted = ", ".join(f"'{source / d}/*.json.gz'" for d in RELATION_DIRS)
-        return f"[{quoted}]"
+SCHEMA_CHECK_FILES = 20
 
-    files = []
-    for d in RELATION_DIRS:
-        files.extend(sorted((source / d).glob("*.json.gz"))[:limit])
+
+def _files(folder: Path, limit: int) -> list[Path]:
+    """All files of the folder sorted by name, or (if limit > 0) only the first `limit`."""
+    files = sorted(folder.glob("*.json.gz"))
     if not files:
-        raise FileNotFoundError(f"No *.json.gz files found under {[str(source / d) for d in RELATION_DIRS]}")
+        raise FileNotFoundError(f"No *.json.gz files found in {folder}")
+    return files[:limit] if limit > 0 else files
+
+
+def _file_list(files: list[Path]) -> str:
     quoted = ", ".join(f"'{f}'" for f in files)
     return f"[{quoted}]"
 
 
-# Headroom kept below the job's total mem_mb (SLURM resources: block) for
-# the OS/process overhead outside DuckDB's own buffer manager.
-DUCKDB_MEM_HEADROOM_MB = 40_000
+def _json_source(source: Path, folders: list[str], limit: int) -> str:
+    """Returns a DuckDB read_json() source arg: one glob per folder, or (if limit > 0)
+    the first `limit` files of each folder."""
+    if limit <= 0:
+        return _file_list([source / folder / "*.json.gz" for folder in folders])
+    return _file_list([file for folder in folders for file in _files(source / folder, limit)])
+
+
+def _columns(schema: dict[str, str]) -> str:
+    """Renders a dict of schema.py as the columns argument of read_json()."""
+    columns = ", ".join(f"'{name}': '{duckdb_type}'" for name, duckdb_type in schema.items())
+    return f"columns={{{columns}}}"
+
+
+def _fields_in_files(files: list[Path]) -> set[str]:
+    """The top-level field names DuckDB finds in a sample spread evenly over the files."""
+    sample = files[:: math.ceil(len(files) / SCHEMA_CHECK_FILES)]
+    with duckdb.connect() as con:
+        described = con.execute(f"""
+            DESCRIBE SELECT * FROM read_json({_file_list(sample)},
+                format='newline_delimited', compression='gzip', union_by_name=true)
+        """).fetchall()
+    return {row[0] for row in described}
+
+
+def check_schema(source: Path, limit: int) -> None:
+    """With given columns, DuckDB silently ignores a new field and fills a removed one with null."""
+    logging.info("--- Checking the fields of the dump ---")
+    changed = False
+    for folder, expected in FOLDER_FIELDS.items():
+        found = _fields_in_files(_files(source / folder, limit))
+        unknown = sorted(found - expected)
+        missing = sorted(expected - found - {*RELATION_OPTIONAL})
+        if unknown or missing:
+            changed = True
+            logging.error(f"{folder}: not in schema.py: {unknown}, not in the files: {missing}")
+    if changed:
+        log_and_exit("OpenAIRE changed its schema. Nothing was loaded, update schema.py first")
 
 
 def _log_table(con, table: str, start: datetime) -> None:
@@ -87,8 +133,8 @@ def load_organization(con, source: Path, limit: int) -> None:
     start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE organization AS
-        SELECT * FROM read_json({_json_source(source / "organization", limit)},
-            format='newline_delimited', compression='gzip', union_by_name=true)
+        SELECT * FROM read_json({_json_source(source, ["organization"], limit)},
+            format='newline_delimited', compression='gzip', {_columns(ORGANIZATION)})
     """)
     _log_table(con, "organization", start)
 
@@ -98,8 +144,8 @@ def load_project(con, source: Path, limit: int) -> None:
     start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE project AS
-        SELECT * FROM read_json({_json_source(source / "project", limit)},
-            format='newline_delimited', compression='gzip', union_by_name=true)
+        SELECT * FROM read_json({_json_source(source, ["project"], limit)},
+            format='newline_delimited', compression='gzip', {_columns(PROJECT)})
     """)
     _log_table(con, "project", start)
 
@@ -110,8 +156,8 @@ def load_work(con, source: Path, limit: int) -> None:
     start = datetime.now()
     con.execute(f"""
         CREATE OR REPLACE TABLE work AS
-        SELECT * FROM read_json({_json_source(source / "publication", limit)},
-            format='newline_delimited', compression='gzip', union_by_name=true)
+        SELECT * FROM read_json({_json_source(source, ["publication"], limit)},
+            format='newline_delimited', compression='gzip', {_columns(WORK)})
     """)
     _log_table(con, "work", start)
 
@@ -124,8 +170,8 @@ def load_relation(con, source: Path, limit: int) -> None:
     con.execute(f"""
         CREATE OR REPLACE TABLE relation AS
         SELECT r.*
-        FROM read_json({_relation_json_source(source, limit)},
-            format='newline_delimited', compression='gzip', union_by_name=true) r
+        FROM read_json({_json_source(source, RELATION_DIRS, limit)},
+            format='newline_delimited', compression='gzip', {_columns(RELATION)}) r
         WHERE r.relType.type IN ('affiliation', 'outcome', 'participation')
           AND (
               (r.sourceType = 'product' AND r.source IN (SELECT id FROM work))
@@ -150,9 +196,8 @@ def load_citation(con, source: Path, limit: int) -> None:
     con.execute(f"""
         CREATE OR REPLACE TABLE citation AS
         SELECT source AS citing, target AS cited
-        FROM read_json({_json_source(source / "product_Cites", limit)},
-            format='newline_delimited', compression='gzip',
-            columns={{'source': 'VARCHAR', 'target': 'VARCHAR'}})
+        FROM read_json({_json_source(source, ["product_Cites"], limit)},
+            format='newline_delimited', compression='gzip', {_columns(CITATION)})
     """)
     _log_table(con, "citation", start)
 
@@ -174,7 +219,7 @@ def log_samples(con) -> None:
     logging.info(f"relation sample:\n{sample_rel.to_string(index=False)}")
 
 
-def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
+def run_loader(limit: int = 0, mem_mb: int = DEFAULT_MEM_MB, threads: int = 32):
     config = get_dumps_paths()["openaire_dump"]
     source = Path(config["path_raw"])
     db = Path(config["path_duck"])
@@ -185,11 +230,11 @@ def run_loader(limit: int = 0, mem_mb: int = 200_000, threads: int = 32):
     logging.info(f"Target: {db}")
     logging.info(f"Limit: {limit if limit > 0 else 'none (full load)'} files/entity")
 
-    con = create_duck_connection(str(db))
-    con.execute(f"SET memory_limit='{mem_mb - DUCKDB_MEM_HEADROOM_MB}MB'")
-    con.execute(f"SET threads={threads}")
-
     start = datetime.now()
+    check_schema(source, limit)
+
+    con = create_duck_connection(str(db))
+    apply_duckdb_limits(con, mem_mb, threads)
     load_organization(con, source, limit)
     load_project(con, source, limit)
     load_work(con, source, limit)
@@ -215,15 +260,7 @@ if __name__ == "__main__":
         nargs="?",
         const=1000,
     )
-    parser.add_argument(
-        "--mem-mb",
-        type=int,
-        default=200_000,
-        help="Total memory available to this job (matches the SLURM resources: "
-        "mem_mb in orchestration/rules/dumps/openaire.smk). DuckDB's own memory_limit is "
-        "set to this minus DUCKDB_MEM_HEADROOM_MB.",
-    )
-    parser.add_argument("--threads", type=int, default=32)
+    add_resource_args(parser, default_threads=32)
     args = parser.parse_args()
 
     setup_logging("loader", "openaire_dump")

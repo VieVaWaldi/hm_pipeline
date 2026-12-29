@@ -13,7 +13,7 @@ Heavy: scans the 218M-row work table and the 297M-row relation table. Run it on
 SLURM, not on the login node:
 
   sbatch --partition=fat --cpus-per-task=16 --mem=200G --time=04:00:00 \\
-    --wrap 'ENV=prod python src/pipelines/core_v4/investigation/phase1_measurements.py'
+    --wrap 'ENV=prod python src/pipelines/core_v4/investigation/phase1_measurements.py --staging-db <openaire_staging_2.duckdb>'
 
 Writes phase1_measurements.json next to this file (override with --out) and
 prints markdown tables to stdout.
@@ -117,7 +117,7 @@ def main():
     ap.add_argument("--temp-dir", default=None, help="DuckDB spill dir (default: <hpc_root>/duckdb_tmp/phase1)")
     # Overrides so the script can be smoke-tested against small local copies.
     ap.add_argument("--caps", default=",".join(map(str, DEFAULT_CAPS)), help="comma-separated works caps to evaluate")
-    ap.add_argument("--staging-db")
+    ap.add_argument("--staging-db", required=True, help="openaire_staging_2.duckdb, no longer built or in the config")
     ap.add_argument("--raw-db")
     ap.add_argument("--ror-db")
     ap.add_argument("--cordis-db")
@@ -127,7 +127,7 @@ def main():
     default_cap = DEFAULT_CAP if DEFAULT_CAP in CAPS else CAPS[0]
 
     dumps = get_dumps_paths()
-    staging_db = args.staging_db or dumps["openaire_dump"]["path_duck_staging_2"]
+    staging_db = args.staging_db
     raw_db = args.raw_db or dumps["openaire_dump"]["path_duck"]
     ror_db = args.ror_db or dumps["ror_dump"]["path_duck"]
     cordis_db = args.cordis_db or get_query_settings()["cordis"].queries["full_projects_no_pdfs"].path_duck

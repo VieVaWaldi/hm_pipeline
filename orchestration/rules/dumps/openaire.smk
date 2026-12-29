@@ -26,7 +26,7 @@ rule load_openaire_dump:
         DUMP_PATHS["openaire_dump"]["path_duck"],
     resources:
         mem_mb=200000,
-        runtime=4320,
+        runtime=720,
         cpus_per_task=32,
     log:
         str(LOGGING_PATH / "load_openaire_dump.log"),

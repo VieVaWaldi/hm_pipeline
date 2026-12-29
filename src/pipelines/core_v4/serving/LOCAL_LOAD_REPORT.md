@@ -28,7 +28,7 @@ project/org outside the sample is dropped). Denormalised numbers (`project.work_
 grants `project_count`) keep their FULL-dataset values, so they do not equal the number of docs in the sample (the tests know: `test_usecases.py` has a `SAMPLE` mode).
 Also: works of a minority project outside the sample keep the minority tag but lose that project id (a sample artefact, 7 works for the top group).
 
-Rebuild: `.venv-serving/bin/python src/pipelines/core_v4/serving/export/build_sample.py` (35 s, needs `data/serving_export/`). Options: `--projects-random --org-cap --works-t0 --works-t1 --seed`.
+Rebuild: `.venv-serving/bin/python src/pipelines/core_v4/serving/export/build_sample.py` (35 s, needs `data/serving_export/`). Options: `--projects-random --org-cap --works-project --works-org-only --seed`.
 
 ## 3. Results
 - **Load** (`load.py --parquet data/serving_export_sample --port 9201 --recreate --threads 2 --chunk 1000`, prefix empty): all five indices in 26 s, every doc count verified against the Parquet metadata.

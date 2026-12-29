@@ -12,7 +12,7 @@ because independent samples of 1000 would share almost no relations:
   2. projects (all linked to the chosen organizations and to at least one work): many minority projects, plus cultural
      heritage / translated / theme / pillar projects, the rest by most links to the chosen organizations
   3. works: 70% project-linked (each chosen project gets its best-fitting work first) and 30% organization-only
-     (link_tier 1, no project), preferring moderate numbers of chosen organizations per work
+     (no project), preferring moderate numbers of chosen organizations per work
   4. repair: organizations without any relation to the chosen projects/works are swapped for ones that have some
 Result: every project and every work has at least one organization, every organization has at least one relation.
 
@@ -41,7 +41,7 @@ TABLES = ["work", "project", "organization", "topic", "minority", "relation", "r
 GEO_SHARE = 0.85  # share of the chosen organizations that must have a geolocation
 MINORITY_ORG_SHARE = 0.35  # share of organizations picked as hubs of minority projects
 MINORITY_PROJECT_SHARE = 0.40
-TIER0_WORK_SHARE = 0.70  # rest is link_tier 1 (linked to organizations only)
+TIER0_WORK_SHARE = 0.70  # rest is linked to organizations only
 WORK_ORGS_TARGET = 20  # preferred number of chosen organizations per work
 
 
@@ -149,7 +149,7 @@ def select_ids(con, n: int, seed: int) -> None:
     take(con, "sel_p", f"SELECT id, score, {_h(seed)} AS h FROM pscore", n - _count(con, "SELECT count(*) FROM sel_p"), "most_linked")
 
     # 4) works: tier 0 first (each chosen project gets its best-fitting work before any project gets a second one),
-    #    then tier 1 (link_tier 1 = organizations only, no project relation)
+    #    then tier 1 (organizations only, no project relation)
     logging.info("select works")
     con.execute("CREATE TEMP TABLE sel_w (id UBIGINT, why VARCHAR)")
     t0 = (
@@ -160,7 +160,6 @@ def select_ids(con, n: int, seed: int) -> None:
     take(con, "sel_w", t0, n_t0, "tier0_project_linked")
     t1 = (
         f"SELECT d.w AS id, d.fit AS score, {_h(seed, 'd.w')} AS h FROM w_org_deg d "
-        "JOIN (SELECT id FROM src.work WHERE link_tier = 1) t ON t.id = d.w "
         "WHERE NOT EXISTS (SELECT 1 FROM pw WHERE pw.w = d.w)"
     )
     take(con, "sel_w", t1, n - _count(con, "SELECT count(*) FROM sel_w"), "tier1_org_only")
@@ -266,7 +265,6 @@ def verify(con: duckdb.DuckDBPyConnection, n: int) -> None:
                  "SELECT count(*) FROM work WHERE id NOT IN (SELECT source FROM relation WHERE sourceType = 'product' AND targetType = 'organization')")
     must_be_zero("organization without any relation",
                  "SELECT count(*) FROM organization WHERE id NOT IN (SELECT target FROM relation WHERE targetType = 'organization')")
-    must_be_zero("work with NULL link_tier", "SELECT count(*) FROM work WHERE link_tier IS NULL")
     if problems:
         raise RuntimeError("export failed verification: " + "; ".join(problems))
 
@@ -275,7 +273,6 @@ def report(con: duckdb.DuckDBPyConnection) -> None:
     for table in TABLES:
         logging.info(f"{table}: {_count(con, f'SELECT count(*) FROM {table}'):,} rows")
     logging.info("relation by type: %s", _q(con, "SELECT sourceType, targetType, count(*) FROM relation GROUP BY ALL ORDER BY ALL"))
-    logging.info("work link_tier: %s", _q(con, "SELECT link_tier, count(*) FROM work GROUP BY ALL ORDER BY ALL"))
     logging.info(
         "projects: with a work %s, minority %s, is_ch %s, translated %s, theme %s, pillars %s",
         *[_count(con, s) for s in (

@@ -90,7 +90,7 @@ WORKS = {
         "open_access_color": KW, "best_access_right": KW, "language": KW,
         "citation_count": INT, "doi": KW,
         "pdf_url": KW_STORED, "landing_url": KW_STORED,
-        "project_ids": KW, "organisation_ids": KW, "link_tier": {"type": "byte"},
+        "project_ids": KW, "organisation_ids": KW,
         "is_ch_via_project": BOOL,  # proxy (D4): any linked project is_ch; never a classification of the work itself
         "minority_qids": KW,        # proxy (D4b): union over linked projects, tier 0 only
     },

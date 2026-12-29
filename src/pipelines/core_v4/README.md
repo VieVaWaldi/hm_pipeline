@@ -20,7 +20,7 @@ and `cordis_full_projects_no_pdfs_raw.duckdb`. Every database is attached READ_O
 
 ```
 openaire_staging + ror_raw + cordis_full + core_v2 geolocation files
-        │  core_v4_transformation   (all works, ROR + Cordis + core_v2 coordinates, addresses)
+        │  core_v4_transformation   (all works, duplicate organizations merged, ROR + Cordis + core_v2 coordinates, addresses)
         ▼
 core_v4_staging.duckdb  (read-only from here on)
         │  enrichments write side parquet files (sharded, resumable, independent):
@@ -33,7 +33,7 @@ core_v4_projects.duckdb (projects, organizations, project–org relations, topic
 core_v4_works.duckdb (all works, work–org and project–work relations, citations)
 ```
 
-Details: `READ_TRANSFORMATION.md`, `READ_ASSEMBLE.md`, `enrichment/README.md`, `src/enrichment/*/README.md`,
+Details: the docstring of `transformation.py`, `READ_ASSEMBLE.md`, `enrichment/README.md`, `src/enrichment/*/README.md`,
 `orchestration/README.md`.
 
 **Decisions**
@@ -41,7 +41,8 @@ Details: `READ_TRANSFORMATION.md`, `READ_ASSEMBLE.md`, `enrichment/README.md`, `
 | Step | Decision |
 |---|---|
 | Staging | Keep all `instances`, `authors`, `sources` on works (trim before serving, not now). Restore `work.countries` (codes) and add `project.doi`. |
-| Works | All 218M are kept, also those with no relation. `work.link_tier`: 0 = project-linked (~5.0M), 1 = org-only, 2 = unlinked. Dates after today → NULL. Dangling relations are dropped. |
+| Works | All 218M are kept, also those with no relation. "Linked to a project" is read from `relation`, there is no column for it. Dates after today → NULL. Dangling relations are dropped. |
+| Duplicate organizations | Merged before ROR and Cordis, by rorId (only if ROR lists the record's name for it: some are wrong), name + country, or name alone with safeguards for generic names. Never two rorIds in one record. `organization.mergedIds` lists the merged ids. Rules: `organization_dedup.py`. |
 | Cordis | PIC first (89.7% of triplets vs 52.0% for name + country); name + country only for rows without a PIC match; never name only. Projects match on grantId, DOI fallback. Funding values go on project→org relation rows, addresses on matched orgs; an org-level PIC pass also covers orgs whose project did not match. |
 | Coordinates | Free tiers in order: ROR → Cordis → core_v2 legacy files (PIC, then name + country), each only where still NULL. `geolocation` = `[lat, lng]`; `geolocation_source` = ror / cordis / core_v2 / mapbox / mapbox_temporary. |
 | NLLB | fastText language ID on the text (the `language` label is ignored: 33% are `und`); only non-English is translated (~20% of works). nllb-200 1.3B distilled, CTranslate2 float16, beam 1: ~37 A100-hours for 50M works, 10 GB VRAM. Translations live in side files; assemble overwrites the original text and sets `is_translated`. Projects first, then works tier 0, then tier 1. |
@@ -62,8 +63,7 @@ ENV=prod uv run snakemake -s orchestration/Snakefile --workflow-profile orchestr
 # limit run (separate paths): add --config limit=50 ; dry run: -n ; geolocation: --config geolocation_max_requests=N
 ```
 
-Prerequisites on prod: rebuilt `openaire_staging.duckdb` (`stage_openaire_dump`; the transformation aborts if `doi`/`countries`
-or the `citation` table are missing), `ror_raw`, the full Cordis DB, `data/pile/core_v2_geolocation/{core_v2_geolocations,core_v2_institution_pic}.duckdb`
+Prerequisites on prod: rebuilt `openaire_staging.duckdb` (`stage_openaire_dump`), `ror_raw`, the full Cordis DB, `data/pile/core_v2_geolocation/{core_v2_geolocations,core_v2_institution_pic}.duckdb`
 (placed by hand), `data/models/nllb` (download on a login node), `data/models/bert_classifier`.
 
 One-off diagnostics (prod, read-only): `investigation/cordis_project_match.py` (why grantId matching fell to 61.2%, what a DOI

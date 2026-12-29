@@ -106,9 +106,6 @@
         "type": "integer",
         "index": false
       },
-      "link_tier": {
-        "type": "byte"
-      },
       "is_ch_via_project": {
         "type": "boolean"
       },

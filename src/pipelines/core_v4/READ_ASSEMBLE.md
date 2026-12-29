@@ -54,7 +54,6 @@ Staging columns keep their name and position; the columns below are replaced in 
 | table | column | type | source / rule | default when missing or skipped |
 |---|---|---|---|---|
 | project | `title`, `summary` | as staging | `COALESCE(nllb.text_en, original)` per field | original |
-| work | `link_tier` | SMALLINT | staging (0 = project-linked, 1 = org-only, 2 = unlinked), passed through | |
 | work | `title` | as staging | `COALESCE(nllb.text_en, original)` | original |
 | work | `descriptions` | `VARCHAR[]` | element 1 replaced by nllb field `description`; elements 2.. untouched | original |
 | project, work | `is_translated` | BOOLEAN | id has any field (also acronym, keywords, subjects, container, ...) in the nllb side output | false |

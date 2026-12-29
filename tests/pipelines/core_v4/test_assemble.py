@@ -217,6 +217,7 @@ def test_organization_region_and_geolocation_overlay_only_where_null(tmp_path, s
     # Org 3: nothing anywhere
     assert got["Org 3"] == (None, None, None)
     assert stats["organization"] == {"rows": 3, "region": 2, "geolocation_overlay": 1}
+    assert rows(out, "SELECT DISTINCT mergedIds = [hash('merged')] FROM organization") == [(True,)]  # passes through
 
 
 def test_organization_with_list_geolocation_and_no_region_column(tmp_path, staging, enrich, oa_topics):
@@ -246,14 +247,6 @@ def test_work_text_overwrite_replaces_description_one_only(tmp_path, staging, en
     # w3: nothing in the side outputs
     assert got["w3"] == ("Only a title", [], False, None, None, [], 0, None)
     assert rows(out, "SELECT count(*) FROM work") == [(4,)]
-
-
-def test_link_tier_passes_through_to_the_work_table(tmp_path, staging, enrich, oa_topics):
-    out = tmp_path / "works.duckdb"
-    run("work", staging, enrich, oa_topics, out)
-    assert dict(rows(out, "SELECT openaireId, link_tier FROM work")) == {"w1": 0, "w2": 0, "w3": 1, "w4": 1}
-    types = dict(rows(out, "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'work'"))
-    assert types["link_tier"] == "SMALLINT"
 
 
 def test_relations_of_works_without_a_project_are_kept(tmp_path, staging, enrich, oa_topics):

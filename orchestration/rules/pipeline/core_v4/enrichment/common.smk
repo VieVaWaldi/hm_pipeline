@@ -12,7 +12,7 @@ CORE_V4_DEFAULT_SHARDS = {
     "topics": {"project": 8, "work": 40},
     "minorities": {"project": 8, "work": 40},
     "pillars": {"project": 8, "work": 40},
-    "dch": {"project": 2, "work": 10},
+    "dch": {"project": 2, "work": 60},  # works: also the number of english_works files
 }
 
 

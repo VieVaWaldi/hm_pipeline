@@ -105,6 +105,9 @@ SCHEMAS = {
         [("id", pa.uint64()), ("field", pa.string()), ("src_lang", pa.string()), ("translated", pa.bool_())]
     ),
     "language": pa.schema([("id", pa.uint64()), ("language", pa.string()), ("confidence", pa.float32())]),
+    "english_works": pa.schema(
+        [("id", pa.uint64()), *((name, pa.string()) for name in ("title", "description", "subjects", "container"))]
+    ),
     "topics": pa.schema([("id", pa.uint64()), ("topic_id", pa.int32()), ("score", pa.float32())]),
     "theme": pa.schema([("id", pa.uint64()), ("theme", pa.string())]),
     "dch": pa.schema([("id", pa.uint64()), ("is_ch", pa.bool_()), ("pred", pa.float32())]),

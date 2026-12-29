@@ -45,6 +45,12 @@ rule core_v4:
 
 
 rule core_v4_works_language:
-    # Only the language tags of the works. Not part of core_v4 yet, no later step reads them.
+    # Only the language tags of the works.
     input:
         _core_v4_success("language", "work"),
+
+
+rule core_v4_works_dch:
+    # Only the DCH classification of the works, with the steps it needs.
+    input:
+        _core_v4_success("dch", "work"),

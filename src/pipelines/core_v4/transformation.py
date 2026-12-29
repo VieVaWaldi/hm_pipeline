@@ -21,9 +21,9 @@ Coordinates are only ever filled where there are none yet. geolocation_source sa
 'cordis' or 'core_v2'.
 
 Usage:
-    uv run python -m pipelines.core_v4.transformation.transformation                       # full run
-    uv run python -m pipelines.core_v4.transformation.transformation --mem-mb 64000 --threads 8
-    uv run python -m pipelines.core_v4.transformation.transformation --limit 500           # dev sample
+    uv run python -m pipelines.core_v4.transformation                       # full run
+    uv run python -m pipelines.core_v4.transformation --mem-mb 64000 --threads 8
+    uv run python -m pipelines.core_v4.transformation --limit 500           # dev sample
 
 --limit N writes ONLY to the `core_v4_limit` paths, so it can never overwrite a full run. The sample is the first N rows of
 project, work and organization each, plus the relations and citations between them. The three slices are independent, so few or
@@ -54,9 +54,9 @@ from common.database.duck.resources import add_resource_args, apply_duckdb_limit
 from common.database.duck.utils import fetch_value
 from common.log.logger import setup_logging
 from common.log.timer import log_run_time
-from pipelines.core_v4.transformation.cordis_merge import merge_cordis
-from pipelines.core_v4.transformation.core_v2_geolocation import merge_core_v2_geolocations
-from pipelines.core_v4.transformation.organization_dedup import merge_duplicate_organizations
+from pipelines.core_v4.transformation_steps.cordis_merge import merge_cordis
+from pipelines.core_v4.transformation_steps.core_v2_geolocation import merge_core_v2_geolocations
+from pipelines.core_v4.transformation_steps.organization_dedup import merge_duplicate_organizations
 
 CORDIS_DB_ENV = "CORE_V4_CORDIS_DB"  # dev only: read this Cordis duckdb instead of the configured full_projects_no_pdfs one
 

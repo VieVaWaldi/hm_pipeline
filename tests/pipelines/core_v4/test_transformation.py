@@ -2,7 +2,7 @@
 Tests for core_v4 transformation against tiny duckdb fixtures in tmp_path (OpenAire staging, ROR,
 Cordis). Never touches real data or the configured paths.
 
-    ENV=dev uv run pytest tests/pipelines/core_v4/transformation/test_transformation.py
+    ENV=dev uv run pytest tests/pipelines/core_v4/test_transformation.py
 """
 
 import itertools
@@ -12,8 +12,8 @@ from types import SimpleNamespace
 import duckdb
 import pytest
 
-from pipelines.core_v4.transformation import transformation
-from pipelines.core_v4.transformation.transformation import Paths, build, main
+from pipelines.core_v4 import transformation
+from pipelines.core_v4.transformation import Paths, build, main
 
 # id ranges: projects 1.., works 100.., orgs 500.. (UBIGINT like the hashed real ids)
 PROJ, WORK, ORG = 0, 100, 500

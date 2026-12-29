@@ -79,7 +79,8 @@ src/
 │   └── external/     # other (meta_heritage)
 ├── pipelines/
 │   ├── core_v4/
-│   │   ├── transformation/    # silver: merges the sources into one staging duckdb
+│   │   ├── transformation.py  # silver: merges the sources into one staging duckdb
+│   │   ├── transformation_steps/  # its larger steps: duplicate organizations, Cordis, core_v2 coordinates
 │   │   ├── enrichment/        # gold: one script per enrichment, calls into src/enrichment/
 │   │   ├── assemble.py        # gold: staging + enrichments → projects and works duckdbs
 │   │   ├── serving/           # export for OpenSearch

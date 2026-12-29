@@ -9,7 +9,7 @@ import random
 import duckdb
 import pytest
 
-from pipelines.core_v4.transformation.organization_dedup import merge_duplicate_organizations
+from pipelines.core_v4.transformation_steps.organization_dedup import merge_duplicate_organizations
 
 DEFAULTS = {
     "legalName": None, "legalShortName": None, "websiteUrl": None, "alternativeNames": None, "countryCode": None,

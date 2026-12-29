@@ -13,6 +13,7 @@ staging ─▶ nllb ─▶ topics ─▶ theme
                 └▶ minorities
                 └▶ pillars
                 └▶ dch
+staging ─▶ language      (works only, not read by any other step yet)
 staging ─▶ regions
 staging ─▶ geolocation   (runs last: it spends the Mapbox budget)
 ```
@@ -30,6 +31,7 @@ when the output is complete (holding the staging fingerprint: see below). Paths 
 |---|---|---|
 | nllb | project, work | id, field, text_en, src_lang (translated rows only) |
 | nllb/seen | project, work | id, field, src_lang, translated |
+| language | work | id, language (FLORES label, NULL if none), confidence: one row for every work |
 | topics | project, work | id, topic_id, score |
 | theme | project, work | id, theme (sparse) |
 | dch | project, work | id, is_ch, pred |

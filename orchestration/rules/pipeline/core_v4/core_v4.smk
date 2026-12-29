@@ -42,3 +42,9 @@ rule core_v4:
             f"reports/pipelines/{CORE_V4_PIPELINE}/{{name}}{CORE_V4_SUFFIX}.md",
             name=["staging", "projects", "works"],
         ),
+
+
+rule core_v4_works_language:
+    # Only the language tags of the works. Not part of core_v4 yet, no later step reads them.
+    input:
+        _core_v4_success("language", "work"),

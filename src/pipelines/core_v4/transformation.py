@@ -2,7 +2,7 @@
 Core v4 Transformation — seeds core_v4's staging duckdb from OpenAire staging,
 then merges in ROR + Cordis columns.
 
-Like core_v3 (src/pipelines/core_v3/transformation.py) but:
+What happens to the data on the way:
   - every work gets a `link_tier`
   - country codes are normalised (common.countries)
   - Cordis is matched PIC-first (name + country only as a strict fallback) and also

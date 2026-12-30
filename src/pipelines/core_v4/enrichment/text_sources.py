@@ -24,6 +24,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Iterator, List, Literal, Optional, Sequence, Union
+from uuid import uuid4
 
 import duckdb
 import pyarrow as pa
@@ -190,14 +191,24 @@ def limit_memory(con: duckdb.DuckDBPyConnection) -> None:
         logging.warning("duckdb memory_limit not set: the job's memory is unknown, duckdb may use 80% of the machine")
 
 
+def use_own_temp_dir(con: duckdb.DuckDBPyConnection) -> None:
+    """Gives this connection its own folder for the data that does not fit in memory. By default all jobs that open the
+    same file share one folder with the same file names in it, so parallel jobs overwrite each other's data.
+    DuckDB deletes the folder when the connection closes. A killed job leaves it behind."""
+    (default,) = con.execute("SELECT current_setting('temp_directory')").fetchone()
+    con.execute(f"SET temp_directory = '{default}-{uuid4().hex}'")
+
+
 def open_staging(db_path: Optional[Union[str, Path]] = None) -> duckdb.DuckDBPyConnection:
-    """Read-only connection to the core_v4 staging duckdb (enrichments never write to it), with limit_memory."""
+    """Read-only connection to the core_v4 staging duckdb (enrichments never write to it), with limit_memory
+    and use_own_temp_dir."""
     if db_path is None:
         from common.config.pipelines import get_pipeline_paths
 
         db_path = get_pipeline_paths()["core_v4"]["path_duck_staging"]
     con = duckdb.connect(str(db_path), read_only=True)
     limit_memory(con)
+    use_own_temp_dir(con)
     return con
 
 

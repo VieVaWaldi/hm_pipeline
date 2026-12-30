@@ -20,7 +20,7 @@ rule core_v4_dch:
     log:
         _core_v4_log("dch"),
     shell:
-        "python -m pipelines.core_v4.enrichment.dch_classification {params.args} {params.untranslated} "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.dch_classification {params.args} {params.untranslated} "
         "&> {log} && touch {output}"
 
 
@@ -43,5 +43,5 @@ rule core_v4_dch_works:
         _core_v4_log("dch", entity="work"),
     shell:
         "HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "
-        "python -m pipelines.core_v4.enrichment.dch_classification --variant {params.variant} --entity work "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.dch_classification --variant {params.variant} --entity work "
         "--shard {wildcards.shard}/{wildcards.n} &> {log} && touch {output}"

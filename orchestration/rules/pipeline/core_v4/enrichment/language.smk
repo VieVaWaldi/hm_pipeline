@@ -17,5 +17,5 @@ rule core_v4_language:
     log:
         _core_v4_log("language", entity="work"),
     shell:
-        "python -m pipelines.core_v4.enrichment.language --variant {params.variant} "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.language --variant {params.variant} "
         "--shard {wildcards.shard}/{wildcards.n} --workers {resources.cpus_per_task} &> {log} && touch {output}"

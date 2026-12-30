@@ -17,5 +17,5 @@ rule core_v4_minorities:
     log:
         _core_v4_log("minorities"),
     shell:
-        "python -m pipelines.core_v4.enrichment.minorities {params.args} {params.untranslated} "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.minorities {params.args} {params.untranslated} "
         "--workers {resources.cpus_per_task} &> {log} && touch {output}"

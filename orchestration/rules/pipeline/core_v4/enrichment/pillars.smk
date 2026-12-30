@@ -16,4 +16,4 @@ rule core_v4_pillars:
     log:
         _core_v4_log("pillars"),
     shell:
-        "python -m pipelines.core_v4.enrichment.pillars {params.args} {params.untranslated} &> {log} && touch {output}"
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.pillars {params.args} {params.untranslated} &> {log} && touch {output}"

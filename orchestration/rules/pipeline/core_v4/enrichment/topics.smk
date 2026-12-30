@@ -22,7 +22,7 @@ rule core_v4_topics_model:
     log:
         str(LOGGING_PATH / f"core_v4_topics_model{CORE_V4_SUFFIX}.log"),
     shell:
-        "python -m pipelines.core_v4.enrichment.topic_modelling --variant {params.variant} "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.topic_modelling --variant {params.variant} "
         "--build-model {params.untranslated} "
         "--mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"
 
@@ -48,7 +48,7 @@ rule core_v4_topics:
     log:
         _core_v4_log("topics"),
     shell:
-        "python -m pipelines.core_v4.enrichment.topic_modelling {params.args} {params.untranslated} "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.topic_modelling {params.args} {params.untranslated} "
         "--mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log} && touch {output}"
 
 
@@ -76,5 +76,5 @@ rule core_v4_topics_works:
     log:
         _core_v4_log("topics", entity="work"),
     shell:
-        "python -m pipelines.core_v4.enrichment.topic_modelling --variant {params.variant} --entity work "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.topic_modelling --variant {params.variant} --entity work "
         "--shard {wildcards.shard}/{wildcards.n} --threads {resources.cpus_per_task} &> {log} && touch {output}"

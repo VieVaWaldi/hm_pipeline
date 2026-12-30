@@ -13,5 +13,5 @@ rule core_v4_regions:
     log:
         _core_v4_log("regions", entity="organization"),
     shell:
-        "python -m pipelines.core_v4.enrichment.regions --variant {params.variant} "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.regions --variant {params.variant} "
         "--shard {wildcards.shard}/{wildcards.n} &> {log} && touch {output}"

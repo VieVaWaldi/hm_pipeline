@@ -33,12 +33,10 @@ rule core_v4_assemble_works:
         skip_flag=f"--skip {CORE_V4_ASSEMBLE_SKIP}" if CORE_V4_ASSEMBLE_SKIP else "",
         unfinished_flag=f"--allow-unfinished {','.join(sorted(CORE_V4_UNFINISHED))}" if CORE_V4_UNFINISHED else "",
     resources:
-        # Estimates from up to 40M synthetic works on a laptop. For 218M that is about 25 GB for the side outputs, plus up to
-        # 25 GB for rows that wait to be written. The runtime is the one of the transformation, which writes the same 380 GB.
-        slurm_partition=CORE_V4_PARTITION,
-        mem_mb=128000,
-        cpus_per_task=16,
-        runtime=360,
+        # Extrapolated from 40M synthetic works on a laptop, 218M need about 50 GB: 25 GB for the side outputs and 25 GB for rows
+        # that wait to be written. Lower this once a full run has been measured, too little memory makes the job fail.
+        **CORE_V4_BIG_JOB,
+        runtime=720,
     log:
         str(LOGGING_PATH / f"core_v4_assemble_works{CORE_V4_SUFFIX}.log"),
     shell:

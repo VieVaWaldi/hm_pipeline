@@ -15,7 +15,7 @@ Normally Snakemake runs it, see [orchestration/README.md](../../../orchestration
 
 ```bash
 uv run python -m pipelines.core_v4.assemble --entity project
-uv run python -m pipelines.core_v4.assemble --entity work --mem-mb 128000 --threads 16
+uv run python -m pipelines.core_v4.assemble --entity work --mem-mb 200000 --threads 32
 ```
 
 It stops when an enrichment is not finished (no `_SUCCESS`) or ran on a different staging. To build anyway:

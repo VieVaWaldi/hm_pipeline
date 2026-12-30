@@ -12,6 +12,7 @@ class has no notion of ids or persistence, just text in, probability out.
 """
 
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterable, List
 
@@ -71,6 +72,12 @@ class DchClassifier(Enricher[str, float]):
 
         logging.info(f"Loading model from {model_path} ...")
         model = BertForSequenceClassification.from_pretrained(str(model_path))
+        # Offline and not in the cache, transformers returns an empty tokenizer without an error. The model then sees no words.
+        if len(tokenizer) != model.config.vocab_size:
+            raise RuntimeError(
+                f"The tokenizer knows {len(tokenizer):,} words, the model {model.config.vocab_size:,}. bert-base-uncased is "
+                f"probably missing in the Hugging Face cache (HF_HOME={os.environ.get('HF_HOME', 'not set')})."
+            )
         model.to(device)
         model.eval()
 

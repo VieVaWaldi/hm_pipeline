@@ -15,6 +15,9 @@ class FakeTokenizer:
     def __init__(self):
         self.batches = []
 
+    def __len__(self):
+        return 100
+
     def __call__(self, texts, **kwargs):
         if "broken" in texts:
             raise ValueError("cannot tokenise")
@@ -30,6 +33,7 @@ class FakeModel(torch.nn.Module):
     def __init__(self):
         super().__init__()
         self.weight = torch.nn.Parameter(torch.ones(1))
+        self.config = SimpleNamespace(vocab_size=100)
 
     def forward(self, input_ids, attention_mask):
         length = attention_mask.sum(dim=1)
@@ -67,3 +71,13 @@ def test_batch_size_follows_the_gpu_memory(monkeypatch, gigabytes, batch_size):
     monkeypatch.setattr(dch_classifier.BertTokenizerFast, "from_pretrained", lambda name: FakeTokenizer())
     monkeypatch.setattr(dch_classifier.BertForSequenceClassification, "from_pretrained", lambda path: model)
     assert DchClassifier.load("model")._batch_size == batch_size
+
+
+def test_refuses_a_tokenizer_without_the_words_of_the_model(monkeypatch):
+    model = FakeModel()
+    model.config.vocab_size = 30_522
+    monkeypatch.setattr(dch_classifier, "get_settings", lambda: SimpleNamespace(env="dev"))
+    monkeypatch.setattr(dch_classifier.BertTokenizerFast, "from_pretrained", lambda name: FakeTokenizer())
+    monkeypatch.setattr(dch_classifier.BertForSequenceClassification, "from_pretrained", lambda path: model)
+    with pytest.raises(RuntimeError, match="tokenizer knows 100 words"):
+        DchClassifier.load("model")

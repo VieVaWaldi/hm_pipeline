@@ -42,15 +42,18 @@ import logging
 import os
 import shutil
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Union
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Union
 
 import duckdb
 import psutil
 
+from common.config.dumps import get_dumps_paths
 from common.config.pipelines import get_pipeline_paths
 from common.database.duck.resources import DUCKDB_MEM_HEADROOM_MB, add_resource_args
+from common.database.duck.utils import fetch_value
 from common.log.logger import setup_logging
 from enrichment.topic_modelling.schema import CREATE_TOPIC_SQL
 from pipelines.core_v4.enrichment import fingerprint
@@ -86,6 +89,8 @@ _TEXT_OVERWRITE = {
 }
 
 _WORK_TYPES = "('product', 'work')"
+
+Stats = Dict[str, Dict[str, int]]  # table -> what was counted -> rows
 
 
 class AssembleError(RuntimeError):
@@ -345,6 +350,26 @@ def log_organization_stats(con: duckdb.DuckDBPyConnection, sides: _Sides) -> Dic
     return {"rows": n, "region": with_region, "geolocation_overlay": overlaid}
 
 
+def check_row_count(con: duckdb.DuckDBPyConnection, table: str) -> None:
+    """A duplicated key in a side output would multiply rows."""
+    rows, expected = con.execute(f"SELECT (SELECT count(*) FROM {table}), (SELECT count(*) FROM stg.{table})").fetchone()
+    if rows != expected:
+        raise AssembleError(f"{table}: {rows:,} rows assembled but staging has {expected:,}")
+
+
+def warn_about_unknown_topics(con: duckdb.DuckDBPyConnection) -> None:
+    unknown = fetch_value(con, "SELECT count(*) FROM relation_topic WHERE topic_id NOT IN (SELECT id FROM topic)")
+    if unknown:
+        logging.warning(f"relation_topic: {unknown:,} rows point at a topic_id missing from topic")
+
+
+def log_row_counts(con: duckdb.DuckDBPyConnection, tables: Sequence[str]) -> Stats:
+    stats = {table: {"rows": fetch_value(con, f"SELECT count(*) FROM {table}")} for table in tables}
+    for table, counts in stats.items():
+        logging.info(f"{table}: {counts['rows']:,} rows")
+    return stats
+
+
 # ---- run -----------------------------------------------------------------------------------
 def _sql_str(value) -> str:
     return "'" + str(value).replace("'", "''") + "'"
@@ -367,6 +392,67 @@ def _discard(*paths: Path) -> None:
             p.unlink(missing_ok=True)
 
 
+@contextmanager
+def _new_database(out: Path, mem_mb: int, threads: int, tmp_dir: Optional[Union[str, Path]]) -> Iterator[duckdb.DuckDBPyConnection]:
+    """Connection to `<out>.tmp`, which replaces `out` only when the block succeeds."""
+    tmp, tmp_wal = out.with_name(out.name + ".tmp"), out.with_name(out.name + ".tmp.wal")
+    spill = Path(tmp_dir) if tmp_dir else out.with_name(out.name + ".spill")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _discard(tmp, tmp_wal, spill)  # leftovers of a killed run
+    spill.mkdir(parents=True)
+    try:
+        with duckdb.connect(str(tmp)) as con:
+            _apply_limits(con, mem_mb, threads, spill)
+            yield con
+            con.execute("CHECKPOINT")
+        out.with_name(out.name + ".wal").unlink(missing_ok=True)  # a stale wal must never be replayed onto the new file
+        os.replace(tmp, out)
+    finally:
+        _discard(tmp, tmp_wal, spill)
+
+
+def _check_arguments(entity: str, staging_db: Path, skip: Iterable[str], allow_stale: Iterable[str]) -> None:
+    if entity not in DEFAULT_SHARDS:
+        raise AssembleError(f"entity must be project or work, not {entity!r}")
+    unknown = {*skip, *allow_stale} - set(SKIPPABLE)
+    if unknown:
+        raise AssembleError(f"unknown --skip / --allow-stale name(s) {sorted(unknown)}; known: {SKIPPABLE}")
+    if not staging_db.exists():
+        raise AssembleError(f"staging duckdb not found: {staging_db}")
+
+
+def _find_oa_topics_db(oa_topics_db: Optional[Union[str, Path]]) -> Path:
+    path = Path(oa_topics_db or get_dumps_paths()["oa_topics"]["path_duck"])
+    if not path.exists():
+        raise AssembleError(f"oa_topics_raw duckdb not found: {path} (--oa-topics-db)")
+    return path
+
+
+def build_projects_file(con: duckdb.DuckDBPyConnection, sides: _Sides, shards: int, oa_topics_db: Path, created_at: str) -> Stats:
+    con.execute(f"ATTACH {_sql_str(oa_topics_db)} AS oa (READ_ONLY)")
+    build_organization(con, sides)
+    stats = {"organization": log_organization_stats(con, sides)}
+    check_row_count(con, "organization")
+    build_entity_table(con, "project", sides, shards)
+    stats["project"] = log_entity_stats(con, "project")
+    check_row_count(con, "project")
+    build_relation(con, "project")
+    build_topic(con, created_at)
+    build_relation_topic(con, "project", sides, shards, created_at)
+    warn_about_unknown_topics(con)
+    return stats | log_row_counts(con, ["relation", "topic", "relation_topic"])
+
+
+def build_works_file(con: duckdb.DuckDBPyConnection, sides: _Sides, shards: int, created_at: str) -> Stats:
+    build_entity_table(con, "work", sides, shards)
+    stats = {"work": log_entity_stats(con, "work")}
+    check_row_count(con, "work")
+    build_relation(con, "work")
+    build_citation(con)
+    build_relation_topic(con, "work", sides, shards, created_at)
+    return stats | log_row_counts(con, ["relation", "citation", "relation_topic"])
+
+
 def assemble(
     entity: str,
     staging_db: Union[str, Path],
@@ -380,98 +466,30 @@ def assemble(
     oa_topics_db: Optional[Union[str, Path]] = None,
     tmp_dir: Optional[Union[str, Path]] = None,
     allow_stale: Iterable[str] = (),
-) -> Dict[str, Dict[str, int]]:
-    """Builds the gold duckdb for `entity` ('project' or 'work') at `out`. Returns the logged stats.
-    `allow_stale` names side outputs whose staging fingerprint may differ from the current staging (see the
-    module docstring)."""
-    if entity not in DEFAULT_SHARDS:
-        raise AssembleError(f"entity must be project or work, not {entity!r}")
-    skip = set(skip)
-    allow_stale = set(allow_stale)
-    unknown = (skip | allow_stale) - set(SKIPPABLE)
-    if unknown:
-        raise AssembleError(f"unknown --skip / --allow-stale name(s) {sorted(unknown)}; known: {SKIPPABLE}")
-    shards = shards or DEFAULT_SHARDS[entity]
-    staging_db, out = Path(staging_db), Path(out)
-    if not staging_db.exists():
-        raise AssembleError(f"staging duckdb not found: {staging_db}")
+) -> Stats:
+    """Builds the gold duckdb for `entity` ('project' or 'work') at `out`. Returns the logged stats."""
+    start = time.time()
+    staging_db, out, skip, allow_stale = Path(staging_db), Path(out), set(skip), set(allow_stale)
+    _check_arguments(entity, staging_db, skip, allow_stale)
     check_complete(enrichment_dir, entity, skip)
     if entity == "project":
-        if oa_topics_db is None:
-            from common.config.dumps import get_dumps_paths
+        oa_topics_db = _find_oa_topics_db(oa_topics_db)
 
-            oa_topics_db = get_dumps_paths()["oa_topics"]["path_duck"]
-        if not Path(oa_topics_db).exists():
-            raise AssembleError(f"oa_topics_raw duckdb not found: {oa_topics_db} (--oa-topics-db)")
-
-    out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name(out.name + ".tmp")
-    tmp_wal = out.with_name(out.name + ".tmp.wal")
-    spill = Path(tmp_dir) if tmp_dir else out.with_name(out.name + ".spill")
-    _discard(tmp, tmp_wal, spill)  # leftovers of a killed run
-    spill.mkdir(parents=True)
-
+    logging.info(
+        f"assemble {entity}: staging {staging_db}, side outputs {enrichment_dir}, out {out} (skipping: {sorted(skip) or 'nothing'})"
+    )
     sides = _Sides(enrichment_dir, entity, skip)
+    shards = shards or DEFAULT_SHARDS[entity]
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    stats: Dict[str, Dict[str, int]] = {}
-    con = None
-    t0 = time.time()
-    try:
-        logging.info(
-            f"assemble {entity}: staging {staging_db}, side outputs {enrichment_dir}, out {out} (skipping: {sorted(skip) or 'nothing'})"
-        )
-        con = duckdb.connect(str(tmp))
-        _apply_limits(con, mem_mb, threads, spill)
+    with _new_database(out, mem_mb, threads, tmp_dir) as con:
         con.execute(f"ATTACH {_sql_str(staging_db)} AS stg (READ_ONLY)")
         check_current(con, enrichment_dir, entity, skip, allow_stale)
-
         if entity == "project":
-            con.execute(f"ATTACH {_sql_str(oa_topics_db)} AS oa (READ_ONLY)")
-            build_organization(con, sides)
-            stats["organization"] = log_organization_stats(con, sides)
-            org_rows = con.execute("SELECT count(*) FROM stg.organization").fetchone()[0]
-            if stats["organization"]["rows"] != org_rows:
-                raise AssembleError(f"organization: {stats['organization']['rows']:,} rows assembled but staging has {org_rows:,}")
-        build_entity_table(con, entity, sides, shards)
-        stats[entity] = log_entity_stats(con, entity)
-        staging_rows = con.execute(f"SELECT count(*) FROM stg.{entity}").fetchone()[0]
-        if stats[entity]["rows"] != staging_rows:  # a duplicated side-output key would show up here
-            raise AssembleError(f"{entity}: {stats[entity]['rows']:,} rows assembled but staging has {staging_rows:,}")
-
-        build_relation(con, entity)
-        if entity == "project":
-            build_topic(con, created_at)
+            stats = build_projects_file(con, sides, shards, oa_topics_db, created_at)
         else:
-            build_citation(con)
-        build_relation_topic(con, entity, sides, shards, created_at)
-
-        tables = ["relation", "relation_topic"] + (["topic", "organization", "project"] if entity == "project" else ["work", "citation"])
-        for table in tables:
-            stats.setdefault(table, {})["rows"] = con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-            logging.info(f"{table}: {stats[table]['rows']:,} rows")
-        if entity == "project":
-            orphans = con.execute("SELECT count(*) FROM relation_topic WHERE topic_id NOT IN (SELECT id FROM topic)").fetchone()[0]
-            if orphans:
-                logging.warning(f"relation_topic: {orphans:,} rows point at a topic_id missing from topic")
-
-        con.execute("DETACH stg")
-        con.execute("CHECKPOINT")
-        con.close()
-        con = None
-        out.with_name(out.name + ".wal").unlink(missing_ok=True)  # a stale wal must never be replayed onto the new file
-        os.replace(tmp, out)
-        logging.info(f"assemble {entity}: wrote {out} ({out.stat().st_size / 1e6:,.1f} MB, {time.time() - t0:,.0f}s)")
-        return stats
-    except BaseException:
-        if con is not None:
-            try:
-                con.close()
-            except Exception:
-                pass
-        _discard(tmp, tmp_wal)
-        raise
-    finally:
-        _discard(spill)
+            stats = build_works_file(con, sides, shards, created_at)
+    logging.info(f"assemble {entity}: wrote {out} ({out.stat().st_size / 1e6:,.1f} MB, {time.time() - start:,.0f}s)")
+    return stats
 
 
 # ---- cli -----------------------------------------------------------------------------------

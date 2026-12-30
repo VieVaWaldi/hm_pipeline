@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 
 import duckdb
@@ -8,7 +9,7 @@ from pipelines.core_v4 import assemble as asm
 from pipelines.core_v4.assemble import AssembleError, assemble
 from tests.pipelines.core_v4.staging_fixture import make_staging_fixture, project_id, work_id
 from pipelines.core_v4.enrichment.fingerprint import staging_stamp
-from pipelines.core_v4.enrichment.side_outputs import SCHEMAS, SideOutput
+from pipelines.core_v4.enrichment.side_outputs import SCHEMAS, Shard, SideOutput
 
 MEM = 4000  # small dev budget: memory_limit = max(mem - headroom, mem / 2)
 
@@ -25,10 +26,10 @@ def stamp_of(staging_path, entity):
         con.close()
 
 
-def side(root, name, entity, rows, complete=True, stamp="staging"):
+def side(root, name, entity, rows, complete=True, stamp="staging", shard=Shard()):
     """Writes a fake side output: rows are dicts of the schema's columns. Its `_SUCCESS` carries the fingerprint of the
     staging next to the side-output root (tmp_path/staging.duckdb), like a real enrichment run; stamp=None: legacy marker."""
-    out = SideOutput(root, name, entity)
+    out = SideOutput(root, name, entity, shard)
     out.begin()
     if rows:
         cols = {f.name: pa.array([r.get(f.name) for r in rows], f.type) for f in SCHEMAS[name]}
@@ -44,8 +45,9 @@ def side(root, name, entity, rows, complete=True, stamp="staging"):
 def staging(tmp_path):
     path = make_staging_fixture(tmp_path / "staging.duckdb")
     con = duckdb.connect(str(path))
-    # work 1 has a second description that must survive the overwrite of element 1
-    con.execute("UPDATE work SET descriptions = [descriptions[1], 'Second description'] WHERE openaireId = 'w1'")
+    # OpenAIRE's own label, which must survive next to the detected language
+    con.execute("ALTER TABLE work ADD COLUMN language STRUCT(code VARCHAR, label VARCHAR)")
+    con.execute("UPDATE work SET language = {'code': 'und', 'label': 'Undetermined'}")
     con.execute("UPDATE organization SET geolocation = {'lat': 1.0, 'lon': 2.0}, geolocation_source = 'ror' WHERE legalName = 'Org 1'")
     con.execute(
         "CREATE TABLE relation (source UBIGINT, sourceType VARCHAR, target UBIGINT, targetType VARCHAR,"
@@ -89,19 +91,19 @@ def enrich(tmp_path):
     """A complete set of fake side outputs for both entities and the organization enrichments."""
     root = tmp_path / "enrich"
     p1, p2, p3 = project_id(1), project_id(2), project_id(3)
-    w1, w2 = work_id(1), work_id(2)
+    w1, w2, w3, w4 = (work_id(i) for i in (1, 2, 3, 4))
     side(root, "nllb", "project", [
         {"id": p1, "field": "title", "text_en": "Digital Heritage Platform", "src_lang": "deu_Latn"},
         {"id": p1, "field": "summary", "text_en": "A project about digital archives.", "src_lang": "deu_Latn"},
         {"id": p3, "field": "title", "text_en": "Title only", "src_lang": "fra_Latn"},
     ])
     side(root, "nllb/seen", "project", [])
-    side(root, "nllb", "work", [
-        {"id": w1, "field": "title", "text_en": "The future of museums", "src_lang": "deu_Latn"},
-        {"id": w1, "field": "description", "text_en": "Museums in the digital age.", "src_lang": "deu_Latn"},
-        {"id": w2, "field": "subjects", "text_en": "Roma", "src_lang": "deu_Latn"},  # a non-overwritten field still marks is_translated
+    side(root, "language", "work", [
+        {"id": w1, "language": "eng_Latn", "confidence": 0.9},
+        {"id": w2, "language": "eng_Latn", "confidence": 0.8},
+        {"id": w3, "language": "deu_Latn", "confidence": 0.7},
+        {"id": w4, "language": None, "confidence": 0.0},  # no text
     ])
-    side(root, "nllb/seen", "work", [])
     side(root, "topics", "project", [
         {"id": p1, "topic_id": 10001, "score": 0.9},
         {"id": p1, "topic_id": 10002, "score": 0.3},
@@ -110,13 +112,10 @@ def enrich(tmp_path):
     ])
     side(root, "topics", "work", [{"id": w1, "topic_id": 10001, "score": 0.7}])
     side(root, "theme", "project", [{"id": p1, "theme": "Digital"}])
-    side(root, "theme", "work", [])
     side(root, "dch", "project", [{"id": p1, "is_ch": True, "pred": 0.95}, {"id": p2, "is_ch": False, "pred": 0.1}])
     side(root, "dch", "work", [{"id": w2, "is_ch": True, "pred": 0.8}])
     side(root, "minorities", "project", [{"id": p2, "minority_qid": ["Q1", "Q2"]}])
-    side(root, "minorities", "work", [{"id": w2, "minority_qid": ["Q3"]}])
     side(root, "pillars", "project", [{"id": p1, "pillars": 0b10101}])
-    side(root, "pillars", "work", [])
     side(root, "geolocation", "organization", [
         {"id": org_id(1), "lat": 50.0, "lon": 60.0, "geolocation_source": "mapbox"},  # staging has coordinates: ignored
         {"id": org_id(2), "lat": 51.5, "lon": -0.1, "geolocation_source": "mapbox_temporary"},
@@ -237,16 +236,28 @@ def test_organization_with_list_geolocation_and_no_region_column(tmp_path, stagi
 
 
 # ---- works ---------------------------------------------------------------------------------
-def test_work_text_overwrite_replaces_description_one_only(tmp_path, staging, enrich, oa_topics):
+def test_work_columns(tmp_path, staging, enrich, oa_topics):
+    out = tmp_path / "works.duckdb"
+    stats = run("work", staging, enrich, oa_topics, out)
+    q = "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'work' ORDER BY ordinal_position"
+    assert rows(out, q) == rows(staging, q) + [
+        ("language_detected", "VARCHAR"), ("language_confidence", "FLOAT"), ("is_ch", "BOOLEAN"), ("pred", "FLOAT")
+    ]
+    got = {r[0]: r[1:] for r in rows(out, "SELECT openaireId, language_detected, language_confidence, is_ch, pred FROM work")}
+    assert got == {
+        "w1": ("eng_Latn", pytest.approx(0.9), None, None),  # English, but not classified
+        "w2": ("eng_Latn", pytest.approx(0.8), True, pytest.approx(0.8)),
+        "w3": ("deu_Latn", pytest.approx(0.7), None, None),
+        "w4": (None, 0.0, None, None),
+    }
+    assert stats["work"] == {"rows": 4, "english": 2, "dch": 1, "dch_is_ch": 1}
+
+
+def test_staging_columns_of_works_are_unchanged(tmp_path, staging, enrich, oa_topics):
     out = tmp_path / "works.duckdb"
     run("work", staging, enrich, oa_topics, out)
-    got = {r[0]: r[1:] for r in rows(out, "SELECT openaireId, title, descriptions, is_translated, is_ch, pred, minority_qid, pillars, theme FROM work")}
-    assert got["w1"][:3] == ("The future of museums", ["Museums in the digital age.", "Second description"], True)
-    # w2: only `subjects` was translated: text untouched, but is_translated is true
-    assert got["w2"] == ("Roma communities in Europe", ["A study of Romani minorities."], True, True, pytest.approx(0.8), ["Q3"], 0, None)
-    # w3: nothing in the side outputs
-    assert got["w3"] == ("Only a title", [], False, None, None, [], 0, None)
-    assert rows(out, "SELECT count(*) FROM work") == [(4,)]
+    added = "language_detected, language_confidence, is_ch, pred"
+    assert rows(out, f"SELECT * EXCLUDE ({added}) FROM work ORDER BY id") == rows(staging, "SELECT * FROM work ORDER BY id")
 
 
 def test_relations_of_works_without_a_project_are_kept(tmp_path, staging, enrich, oa_topics):
@@ -262,16 +273,6 @@ def test_relations_of_works_without_a_project_are_kept(tmp_path, staging, enrich
     assert rows(out, f"SELECT target FROM relation WHERE source = {work_id(3)}") == [(org_id(2),)]
 
 
-def test_work_sharding_matches_single_pass(tmp_path, staging, enrich, oa_topics):
-    a, b = tmp_path / "a.duckdb", tmp_path / "b.duckdb"
-    run("work", staging, enrich, oa_topics, a, shards=1)
-    run("work", staging, enrich, oa_topics, b, shards=5)
-    q = "SELECT * FROM work ORDER BY id"
-    assert rows(a, q) == rows(b, q)
-    q = "SELECT * FROM relation_topic ORDER BY source_id, topic_id"
-    assert [r[:4] for r in rows(a, q)] == [r[:4] for r in rows(b, q)]
-
-
 def test_duplicate_side_output_rows_do_not_multiply_rows(tmp_path, staging, enrich, oa_topics):
     # a rerun that left a second part with the same keys (begin() only resets the marker, not the parts)
     side(enrich, "dch", "project", [{"id": project_id(1), "is_ch": True, "pred": 0.95}])
@@ -281,6 +282,16 @@ def test_duplicate_side_output_rows_do_not_multiply_rows(tmp_path, staging, enri
     assert rows(dst, "SELECT count(*), count(DISTINCT id) FROM project") == [(4, 4)]
     # p1 has topics 10001 (three copies now) and 10002: one row each
     assert rows(dst, "SELECT topic_id FROM relation_topic WHERE source_id = %d ORDER BY 1" % project_id(1)) == [(10001,), (10002,)]
+
+
+def test_duplicate_side_output_rows_do_not_multiply_works(tmp_path, staging, enrich, oa_topics):
+    side(enrich, "language", "work", [{"id": work_id(1), "language": "eng_Latn", "confidence": 0.9}])
+    side(enrich, "dch", "work", [{"id": work_id(2), "is_ch": True, "pred": 0.8}])
+    side(enrich, "topics", "work", [{"id": work_id(1), "topic_id": 10001, "score": 0.7}])
+    out = tmp_path / "works.duckdb"
+    run("work", staging, enrich, oa_topics, out)
+    assert rows(out, "SELECT count(*), count(DISTINCT id) FROM work") == [(4, 4)]
+    assert rows(out, "SELECT count(*) FROM relation_topic") == [(1,)]
 
 
 # ---- skip / _SUCCESS -----------------------------------------------------------------------
@@ -295,9 +306,9 @@ def test_missing_success_blocks_assembly_and_names_the_output(tmp_path, staging,
 
 
 def test_nllb_seen_success_is_required_too(tmp_path, staging, enrich, oa_topics):
-    (enrich / "nllb" / "seen" / "work" / "_SUCCESS").unlink()
+    (enrich / "nllb" / "seen" / "project" / "_SUCCESS").unlink()
     with pytest.raises(AssembleError, match=r"seen"):
-        run("work", staging, enrich, oa_topics, tmp_path / "works.duckdb")
+        run("project", staging, enrich, oa_topics, tmp_path / "projects.duckdb")
 
 
 def test_skip_keeps_schema_with_defaults_even_without_any_side_output(tmp_path, staging, enrich, oa_topics):
@@ -331,6 +342,91 @@ def test_skip_ignores_existing_parts_and_only_blocks_missing_ones(tmp_path, stag
 def test_unknown_skip_name(tmp_path, staging, enrich, oa_topics):
     with pytest.raises(AssembleError, match="unknown --skip"):
         run("project", staging, enrich, oa_topics, tmp_path / "x.duckdb", skip=["nope"])
+
+
+def test_skip_every_enrichment_of_works(tmp_path, staging, enrich, oa_topics):
+    """What core_v4_assemble_works_base builds."""
+    full, out = tmp_path / "full.duckdb", tmp_path / "works_base.duckdb"
+    run("work", staging, enrich, oa_topics, full)
+    run("work", staging, tmp_path / "empty_enrich", oa_topics, out, skip=["language", "topics", "dch"])
+    for table in ("work", "relation", "citation", "relation_topic"):
+        assert rows(out, f"DESCRIBE {table}") == rows(full, f"DESCRIBE {table}")
+    assert rows(out, "SELECT count(*), count(language_detected), count(language_confidence), count(is_ch), count(pred) FROM work") == [(4, 0, 0, 0, 0)]
+    assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
+
+
+# ---- --allow-unfinished --------------------------------------------------------------------
+OTHER_STAGING = {"n": 1, "sum": "1", "xor": "1"}
+
+
+@pytest.fixture
+def unfinished(enrich, tmp_path):
+    """dch of works with 3 files: shard 0 is finished, shard 1 was killed after its first part, shard 2 never ran."""
+    shutil.rmtree(enrich / "dch" / "work")
+    for i in range(3):
+        side(enrich, "english_works", "work", [{"id": work_id(i + 1)}], shard=Shard(i, 3))
+    side(enrich, "dch", "work", [{"id": work_id(1), "is_ch": True, "pred": 0.9}], shard=Shard(0, 3))
+    side(enrich, "dch", "work", [{"id": work_id(2), "is_ch": False, "pred": 0.1}], shard=Shard(1, 3), complete=False)
+    return enrich
+
+
+def run_unfinished(staging, enrich, oa_topics, out, **kw):
+    return run("work", staging, enrich, oa_topics, out, allow_unfinished=["dch"], **kw)
+
+
+def test_unfinished_dch_blocks_without_the_option(tmp_path, staging, unfinished, oa_topics):
+    with pytest.raises(AssembleError, match="_SUCCESS.*dch/work"):
+        run("work", staging, unfinished, oa_topics, tmp_path / "works.duckdb")
+
+
+def test_allow_unfinished_uses_the_parts_that_exist(tmp_path, staging, unfinished, oa_topics, caplog):
+    out = tmp_path / "works.duckdb"
+    with caplog.at_level("INFO"):
+        stats = run_unfinished(staging, unfinished, oa_topics, out)
+    assert dict(rows(out, "SELECT openaireId, is_ch FROM work")) == {"w1": True, "w2": False, "w3": None, "w4": None}
+    assert "1 of 3 shards are finished, 1 more have some results" in caplog.text
+    assert stats["work"]["dch"] == 2
+
+
+def test_allow_unfinished_works_when_no_shard_is_finished(tmp_path, staging, unfinished, oa_topics):
+    (unfinished / "dch" / "work" / "_SUCCESS.0-of-3").unlink()
+    out = tmp_path / "works.duckdb"
+    run_unfinished(staging, unfinished, oa_topics, out)
+    assert rows(out, "SELECT count(pred) FROM work") == [(2,)]
+
+
+def test_allow_unfinished_refuses_a_shard_of_another_staging(tmp_path, staging, unfinished, oa_topics):
+    side(unfinished, "dch", "work", [], shard=Shard(2, 3), stamp=OTHER_STAGING)
+    out = tmp_path / "works.duckdb"
+    with pytest.raises(AssembleError, match="different staging.*dch/work.*computed against 1 ids, staging has 4 ids"):
+        run_unfinished(staging, unfinished, oa_topics, out)
+    assert not out.exists()
+
+
+def test_allow_unfinished_refuses_english_works_of_another_staging(tmp_path, staging, unfinished, oa_topics):
+    # The parts of the killed shard have no marker, so this is the only sign that they are stale.
+    side(unfinished, "english_works", "work", [], stamp=OTHER_STAGING)
+    with pytest.raises(AssembleError, match="different staging.*dch/work"):
+        run_unfinished(staging, unfinished, oa_topics, tmp_path / "works.duckdb")
+
+
+def test_allow_unfinished_refuses_when_there_is_nothing(tmp_path, staging, unfinished, oa_topics):
+    shutil.rmtree(unfinished / "dch" / "work")
+    with pytest.raises(AssembleError, match="no results at all"):
+        run_unfinished(staging, unfinished, oa_topics, tmp_path / "works.duckdb")
+
+
+def test_allow_unfinished_changes_nothing_when_dch_is_finished(tmp_path, staging, enrich, oa_topics, caplog):
+    out = tmp_path / "works.duckdb"
+    run_unfinished(staging, enrich, oa_topics, out)
+    assert rows(out, "SELECT count(pred) FROM work") == [(1,)]
+    assert "UNFINISHED" not in caplog.text
+
+
+@pytest.mark.parametrize("entity, name", [("project", "dch"), ("work", "topics"), ("work", "nope")])
+def test_allow_unfinished_is_only_for_dch_of_works(tmp_path, staging, enrich, oa_topics, entity, name):
+    with pytest.raises(AssembleError, match="only possible for"):
+        run(entity, staging, enrich, oa_topics, tmp_path / "x.duckdb", allow_unfinished=[name])
 
 
 # ---- atomic output -------------------------------------------------------------------------
@@ -368,13 +464,14 @@ def test_rebuild_replaces_the_output_and_never_touches_staging(tmp_path, staging
 
 
 # ---- cli -----------------------------------------------------------------------------------
-def test_cli_with_explicit_paths(tmp_path, staging, enrich, oa_topics):
+def test_cli_with_explicit_paths(tmp_path, staging, unfinished, oa_topics):
     out = tmp_path / "cli_works.duckdb"
     asm.main([
-        "--entity", "work", "--staging-db", str(staging), "--enrichment-dir", str(enrich), "--out", str(out),
-        "--skip", "theme, pillars", "--mem-mb", str(MEM), "--threads", "2", "--shards", "2",
+        "--entity", "work", "--staging-db", str(staging), "--enrichment-dir", str(unfinished), "--out", str(out),
+        "--skip", "nllb, topics", "--allow-unfinished", "dch", "--mem-mb", str(MEM), "--threads", "2",
     ])
-    assert rows(out, "SELECT count(*) FROM work") == [(4,)]
+    assert rows(out, "SELECT count(*), count(pred) FROM work") == [(4, 2)]
+    assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
 
 
 def test_cli_missing_success_exits_with_message(tmp_path, staging, oa_topics):

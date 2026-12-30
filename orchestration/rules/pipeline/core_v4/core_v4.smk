@@ -57,6 +57,6 @@ rule core_v4_works_dch:
 
 
 rule core_v4_works_topics:
-    # Only the topics of the works, with the steps they need. Theme is not included.
+    # Only the topics of the works, with the steps they need.
     input:
         _core_v4_success("topics", "work"),

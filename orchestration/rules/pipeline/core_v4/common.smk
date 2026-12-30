@@ -1,6 +1,7 @@
 # --config keys, all optional:
 #   limit=N                     dev sample of N projects, works and organizations, written to separate *_limit files
 #   skip=nllb,dch               leave these enrichments out
+#   unfinished=dch              build the works file with the dch results that exist so far
 #   shards=N                    shard count of every enrichment
 #   shards_<name>=N             shard count of one enrichment
 #   geolocation_max_requests=N  Mapbox budget, geolocation only runs when N > 0
@@ -27,6 +28,6 @@ CORE_V4_PATHS = {
 # Slurm starts the job on whichever of these has a fitting node first.
 CORE_V4_PARTITION = "fat,standard,long"
 
-# For the transformation and assemble. Each rule adds its runtime in minutes: keep it short,
+# For the transformation and works_base. Each rule adds its runtime in minutes: keep it short,
 # because a 72 h request waited over an hour in the queue while short ones fill gaps.
 CORE_V4_BIG_JOB = dict(slurm_partition=CORE_V4_PARTITION, mem_mb=200000, cpus_per_task=32)

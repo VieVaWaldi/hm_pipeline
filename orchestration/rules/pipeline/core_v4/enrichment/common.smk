@@ -1,25 +1,30 @@
 # Every enrichment reads the staging duckdb and writes parquet files to <enrichment_dir>/<name>/<entity>/.
 # Its shards run in parallel, each leaves an empty sentinel file, and success.smk turns those into one _SUCCESS.
 
-CORE_V4_TEXT_ENRICHMENTS = ["nllb", "topics", "theme", "minorities", "pillars", "dch"]
-CORE_V4_ORGANIZATION_ENRICHMENTS = ["regions", "geolocation"]
+CORE_V4_ENRICHMENTS = {
+    "project": ["nllb", "topics", "theme", "minorities", "pillars", "dch"],
+    "organization": ["regions", "geolocation"],
+    "work": ["language", "topics", "dch"],
+}
 
-# NLLB translates about 420 works/s on an A100, and about 140 projects/s because their texts are longer.
-# That is about 2 h per shard for 50M works. The runtime in nllb.smk is at least 3 times that, for slower GPUs.
-# Works of dch and topics are not in here, see CORE_V4_ENGLISH_FILES.
+# NLLB translates about 140 projects/s on an A100.
+# For dch and topics these are the shards of projects. Works have CORE_V4_ENGLISH_FILES.
 CORE_V4_DEFAULT_SHARDS = {
-    "nllb": {"project": 4, "work": 18},
-    "language": {"work": 4},  # few, because each shard scans the whole works table
-    "topics": {"project": 8},
-    "minorities": {"project": 8, "work": 40},
-    "pillars": {"project": 8, "work": 40},
-    "dch": {"project": 2},
+    "nllb": 4,
+    "language": 4,  # few, because each shard scans the whole works table
+    "topics": 8,
+    "minorities": 8,
+    "pillars": 8,
+    "dch": 2,
 }
 
 # english_works writes this many files and each of these enrichments runs one job per file.
 # Fixed, because another number would rebuild the files while jobs are still reading them.
 CORE_V4_ENGLISH_FILES = 1 if CORE_V4_LIMIT else 60
 CORE_V4_ENGLISH_ENRICHMENTS = ["dch", "topics"]
+
+# Works can be assembled while these are still missing some shards.
+CORE_V4_CAN_BE_UNFINISHED = ["dch"]
 
 
 wildcard_constraints:
@@ -28,11 +33,15 @@ wildcard_constraints:
     n=r"\d+",
 
 
+def _core_v4_names(option, known):
+    names = {name.strip() for name in str(config.get(option) or "").split(",") if name.strip()}
+    if names - set(known):
+        raise WorkflowError(f"--config {option}: unknown enrichment(s) {sorted(names - set(known))}; choose from {known}")
+    return names
+
+
 def _core_v4_off():
-    known = CORE_V4_TEXT_ENRICHMENTS + CORE_V4_ORGANIZATION_ENRICHMENTS
-    off = {name.strip() for name in str(config.get("skip") or "").split(",") if name.strip()}
-    if off - set(known):
-        raise WorkflowError(f"--config skip: unknown enrichment(s) {sorted(off - set(known))}; choose from {known}")
+    off = _core_v4_names("skip", CORE_V4_ENRICHMENTS["project"] + CORE_V4_ENRICHMENTS["organization"])
     if "topics" in off:
         off.add("theme")  # theme is computed from topics
     if int(config.get("geolocation_max_requests") or 0) <= 0:
@@ -41,6 +50,7 @@ def _core_v4_off():
 
 
 CORE_V4_OFF = _core_v4_off()
+CORE_V4_UNFINISHED = _core_v4_names("unfinished", CORE_V4_CAN_BE_UNFINISHED)
 CORE_V4_ASSEMBLE_SKIP = ",".join(sorted(CORE_V4_OFF))
 CORE_V4_UNTRANSLATED_FLAG = "--allow-untranslated" if "nllb" in CORE_V4_OFF else ""
 
@@ -58,7 +68,7 @@ def _core_v4_shards(name, entity):
         return CORE_V4_ENGLISH_FILES
     if override:
         return int(override)
-    return 1 if CORE_V4_LIMIT else CORE_V4_DEFAULT_SHARDS[name][entity]
+    return 1 if CORE_V4_LIMIT else CORE_V4_DEFAULT_SHARDS[name]
 
 
 def _core_v4_success(name, entity):
@@ -66,17 +76,11 @@ def _core_v4_success(name, entity):
 
 
 def _core_v4_all_success(entity):
-    names = CORE_V4_ORGANIZATION_ENRICHMENTS if entity == "organization" else CORE_V4_TEXT_ENRICHMENTS
-    return [_core_v4_success(name, entity) for name in names if name not in CORE_V4_OFF]
+    return [_core_v4_success(name, entity) for name in CORE_V4_ENRICHMENTS[entity] if name not in CORE_V4_OFF]
 
 
 def _core_v4_after_nllb(wildcards):
     return [] if "nllb" in CORE_V4_OFF else [_core_v4_success("nllb", wildcards.entity)]
-
-
-def _core_v4_works_after_projects(wildcards):
-    # ancient() means: this file must exist, but a newer version of it does not trigger a rerun.
-    return [ancient(CORE_V4_PATHS["projects"])] if wildcards.entity == "work" else []
 
 
 def _core_v4_sentinel(name, entity="{entity}", shard="{shard}", n="{n}"):
@@ -89,8 +93,3 @@ def _core_v4_log(name, entity="{entity}"):
 
 def _core_v4_args(wildcards):
     return f"--variant {CORE_V4_VARIANT} --entity {wildcards.entity} --shard {wildcards.shard}/{wildcards.n}"
-
-
-def _core_v4_mem_mb(mem_mb):
-    # Works load the translations of all works: 128 GB was OOM-killed, 240 GB worked.
-    return lambda wildcards: 240000 if wildcards.entity == "work" else mem_mb

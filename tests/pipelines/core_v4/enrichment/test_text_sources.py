@@ -4,6 +4,7 @@ import duckdb
 import pyarrow as pa
 import pytest
 
+from common.file_handling.path_utils import get_project_root_path
 from tests.pipelines.core_v4.staging_fixture import make_staging_fixture, project_id, work_id
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 from pipelines.core_v4.enrichment import text_sources
@@ -129,39 +130,28 @@ def test_limit_and_read_only(staging, tmp_path):
         staging.execute("DELETE FROM work")
 
 
-_MEM_ENV = ("SLURM_MEM_PER_NODE", "SLURM_MEM_PER_CPU", "SLURM_CPUS_PER_TASK")
-
-
 @pytest.fixture
-def no_mem_info(monkeypatch, tmp_path):
-    for k in _MEM_ENV:
-        monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr(text_sources, "_CGROUP_MEM_FILES", (str(tmp_path / "nope"),))
+def no_mem_info(monkeypatch):
+    for name in ("JOB_MEM_MB", "SLURM_MEM_PER_NODE"):
+        monkeypatch.delenv(name, raising=False)
 
 
-def test_memory_limit_is_40_percent_of_slurm_mem(monkeypatch, no_mem_info):
-    monkeypatch.setenv("SLURM_MEM_PER_NODE", "65536")  # --mem=64G
+@pytest.mark.parametrize("name", ["JOB_MEM_MB", "SLURM_MEM_PER_NODE"])
+def test_memory_limit_is_40_percent_of_the_job(monkeypatch, no_mem_info, name):
+    monkeypatch.setenv(name, "65536")
     assert text_sources.duckdb_memory_limit() == "26214MB"
-
-
-def test_memory_limit_from_per_cpu(monkeypatch, no_mem_info):
-    monkeypatch.setenv("SLURM_MEM_PER_CPU", "4000")
-    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "8")
-    assert text_sources.duckdb_memory_limit() == "12800MB"
 
 
 def test_memory_limit_floor(monkeypatch, no_mem_info):
-    monkeypatch.setenv("SLURM_MEM_PER_NODE", "1000")
+    monkeypatch.setenv("JOB_MEM_MB", "1000")
     assert text_sources.duckdb_memory_limit() == "2048MB"
 
 
-def test_memory_limit_from_cgroup(monkeypatch, no_mem_info, tmp_path):
-    f = tmp_path / "memory.max"
-    f.write_text(f"{64 * 2**30}\n")
-    monkeypatch.setattr(text_sources, "_CGROUP_MEM_FILES", (str(f),))
-    assert text_sources.duckdb_memory_limit() == "26214MB"
-    f.write_text("max\n")
-    assert text_sources.duckdb_memory_limit() is None
+def test_every_enrichment_rule_passes_its_memory():
+    """Without it duckdb uses 80% of the machine and Slurm kills the job."""
+    rules = get_project_root_path() / "orchestration/rules/pipeline/core_v4/enrichment"
+    calls = [line for file in rules.glob("*.smk") for line in file.read_text().splitlines() if '"' in line and "python -m" in line and "#" not in line]
+    assert len(calls) >= 12 and all("JOB_MEM_MB={resources.mem_mb} python -m" in line for line in calls)
 
 
 def test_open_staging_sets_memory_limit_only_when_known(monkeypatch, no_mem_info, tmp_path):
@@ -171,7 +161,7 @@ def test_open_staging_sets_memory_limit_only_when_known(monkeypatch, no_mem_info
     con.close()
     assert text_sources.duckdb_memory_limit() is None
 
-    monkeypatch.setenv("SLURM_MEM_PER_NODE", "10000")  # -> 4000 MB
+    monkeypatch.setenv("JOB_MEM_MB", "10000")  # -> 4000 MB
     con = text_sources.open_staging(db)
     limit = con.execute("SELECT current_setting('memory_limit')").fetchone()[0]
     con.close()

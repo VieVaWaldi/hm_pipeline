@@ -2,8 +2,10 @@
 TF-IDF topic classification for core_v4: best OpenAlex topic per project/work, written to
     <enrichment_dir>/topics/<entity>/part-<shard>-<n>.parquet     (id, topic_id, score)
 
+  projects: all, from the staging, with the NLLB translation where there is one. --shard I/N takes the ids with id % N == I.
+  works:    only the English ones, from the files of english_works.py. --shard I/N takes file I of the N files.
+
 Differences to core_v3's topic_modelling.py (same TfidfTopicClassifier):
-  - reads staging read-only through text_sources (translated text, one Arrow cursor, no OFFSET)
   - the hot path is batched: worker processes load the model once (pool initializer, not re-pickled
     per batch), use nlp.pipe, and score a whole chunk with one sparse matrix product
   - writes parquet parts; resumable by anti-joining the ids already written; shardable (--shard I/N)
@@ -12,12 +14,13 @@ Rows with no usable text get no row (topic_id -1 is never written). Rows whose t
 vocabulary with any topic get score 0.0 (like core_v3); the theme step's --min-score drops those.
 
 The model is built ONCE (`--build-model`, from a seeded sample of translated project text plus the
-oa_topics taxonomy) and then only loaded, so parallel shards all classify with the same model:
+oa_topics taxonomy) and then only loaded, so all shards of projects and works classify with the same model:
     <enrichment_dir>/topics/tfidf_model.pkl
 
 Usage:
     uv run python -m pipelines.core_v4.enrichment.topic_modelling --build-model
-    uv run python -m pipelines.core_v4.enrichment.topic_modelling --entity project [--shard 0/4]
+    uv run python -m pipelines.core_v4.enrichment.topic_modelling --entity project --shard 0/8
+    uv run python -m pipelines.core_v4.enrichment.topic_modelling --entity work --shard 0/60
     uv run python -m pipelines.core_v4.enrichment.topic_modelling --test 200      # dry run, no writes
 """
 
@@ -27,7 +30,7 @@ import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import Callable, Optional, Sequence
+from typing import Callable, Iterable, Optional, Sequence
 
 import duckdb
 import numpy as np
@@ -39,9 +42,10 @@ from common.config.dumps import get_dumps_paths
 from common.database.duck.resources import add_resource_args, apply_duckdb_limits
 from common.log.logger import setup_logging
 from pipelines.core_v4.enrichment.cli import add_common_args, resolve
-from pipelines.core_v4.enrichment.fingerprint import staging_stamp
+from pipelines.core_v4.enrichment.english_works import english_batches
+from pipelines.core_v4.enrichment.fingerprint import Stamp, staging_stamp
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
-from pipelines.core_v4.enrichment.text_sources import Entity, open_staging, text_batches, text_sql
+from pipelines.core_v4.enrichment.text_sources import open_staging, text_batches, text_sql
 
 # Same fields the core_v3 topic text used, per entity.
 TOPIC_FIELDS = {
@@ -113,9 +117,8 @@ def build_model(con: duckdb.DuckDBPyConnection, enrichment_dir, allow_untranslat
 
 
 # ---- run -----------------------------------------------------------------------------------
-def run(
+def run_projects(
     con: duckdb.DuckDBPyConnection,
-    entity: Entity,
     enrichment_dir,
     score: Callable,
     *,
@@ -125,18 +128,38 @@ def run(
     allow_untranslated: bool = False,
     batch_rows: int = BATCH_ROWS,
 ) -> int:
-    """Classifies every not-yet-done row of `entity` (this shard's) and writes one part per batch.
-    Returns the number of rows classified in this call."""
-    stamp = staging_stamp(con, entity)
-    out = SideOutput(enrichment_dir, "topics", entity, shard=shard)
+    """Classifies this shard's projects, from the translated texts of the staging."""
+    out = SideOutput(enrichment_dir, "topics", "project", shard=shard)
+    batches = text_batches(
+        con, "project", TOPIC_FIELDS["project"], batch_size=batch_rows, enrichment_dir=enrichment_dir,
+        allow_untranslated=allow_untranslated, shard=shard, exclude_ids_sql=None if dry_run else out.done_ids_sql(), limit=limit,
+    )
+    return _classify(batches, staging_stamp(con, "project"), score, out, limit=limit, dry_run=dry_run)
+
+
+def run_works(
+    enrichment_dir,
+    score: Callable,
+    *,
+    shard: Shard = Shard(),
+    limit: Optional[int] = None,
+    dry_run: bool = False,
+    batch_rows: int = BATCH_ROWS,
+) -> int:
+    """Classifies one file of English works. Never opens the staging."""
+    out = SideOutput(enrichment_dir, "topics", "work", shard=shard)
+    batches, stamp = english_batches(
+        enrichment_dir, out, TOPIC_FIELDS["work"], batch_size=batch_rows, limit=limit, dry_run=dry_run
+    )
+    return _classify(batches, stamp, score, out, limit=limit, dry_run=dry_run)
+
+
+def _classify(batches: Iterable[pa.RecordBatch], stamp: Stamp, score: Callable, out: SideOutput, *, limit: Optional[int], dry_run: bool) -> int:
+    """Writes one part per batch. Returns the number of rows classified in this call."""
     if not dry_run:
         out.begin()
-    done_sql = None if dry_run else out.done_ids_sql()
     total, t0 = 0, time.time()
-    for batch in text_batches(
-        con, entity, TOPIC_FIELDS[entity], batch_size=batch_rows, enrichment_dir=enrichment_dir,
-        allow_untranslated=allow_untranslated, shard=shard, exclude_ids_sql=done_sql, limit=limit,
-    ):
+    for batch in batches:
         ids = batch.column("id").to_numpy()
         texts = batch.column("full_text").to_pylist()
         topic_ids, scores = score(texts)
@@ -144,11 +167,11 @@ def run(
         table = pa.table({"id": pa.array(ids[keep], pa.uint64()), "topic_id": pa.array(topic_ids[keep], pa.int32()),
                           "score": pa.array(scores[keep], pa.float32())})
         if dry_run:
-            logging.info(f"[TEST] {entity} sample: {table.slice(0, 5).to_pylist()}")
+            logging.info(f"[TEST] {out.entity} sample: {table.slice(0, 5).to_pylist()}")
         else:
             out.write(table)
         total += len(ids)
-        logging.info(f"[{entity}] {total:,} docs, {total / max(time.time() - t0, 1e-9):,.0f} docs/s")
+        logging.info(f"[{out.entity}] {total:,} docs, {total / max(time.time() - t0, 1e-9):,.0f} docs/s")
     if not dry_run and limit is None:
         out.finish(stamp)  # a --limit run is partial: never mark it complete
     return total
@@ -164,26 +187,26 @@ def main() -> None:
     r = resolve(args)
 
     setup_logging("enrichment-topic_modelling", "tfidf_v4")
-    con = open_staging(r.db)
-    apply_duckdb_limits(con, args.mem_mb, args.threads)
-    try:
-        if args.build_model:
+    if args.build_model:
+        with open_staging(r.db) as con:
+            apply_duckdb_limits(con, args.mem_mb, args.threads)
             build_model(con, r.enrichment_dir, args.allow_untranslated)
-            return
-        path = model_path(r.enrichment_dir)
-        if not path.exists():
-            raise SystemExit(f"No TF-IDF model at {path}: run once with --build-model first (so all shards share one model).")
-        score, executor = make_scorer(path, args.workers or args.threads)
-        try:
-            for entity in r.entities:
-                logging.info(f"=== topics: {entity} (shard {r.shard}) ===")
-                run(con, entity, r.enrichment_dir, score, shard=r.shard, limit=r.limit, dry_run=r.dry_run,
-                    allow_untranslated=args.allow_untranslated)
-        finally:
-            if executor:
-                executor.shutdown()
+        return
+    path = model_path(r.enrichment_dir)
+    if not path.exists():
+        raise SystemExit(f"No TF-IDF model at {path}: run once with --build-model first (so all shards share one model).")
+    score, executor = make_scorer(path, args.workers or args.threads)
+    options = dict(shard=r.shard, limit=r.limit, dry_run=r.dry_run)
+    try:
+        if "project" in r.entities:
+            with open_staging(r.db) as con:
+                apply_duckdb_limits(con, args.mem_mb, args.threads)
+                run_projects(con, r.enrichment_dir, score, allow_untranslated=args.allow_untranslated, **options)
+        if "work" in r.entities:
+            run_works(r.enrichment_dir, score, **options)
     finally:
-        con.close()
+        if executor:
+            executor.shutdown()
 
 
 if __name__ == "__main__":

@@ -17,7 +17,6 @@ def make_staging(path):
     make_staging_fixture(path)
     with duckdb.connect(str(path)) as con:
         con.execute("DELETE FROM work")
-        con.execute("ALTER TABLE work ADD COLUMN publicationDate DATE")
         for i, date in DATES.items():
             con.execute(
                 "INSERT INTO work (id, title, descriptions, subjects, container, publicationDate) VALUES (?, ?, ?, ?, ?, ?)",

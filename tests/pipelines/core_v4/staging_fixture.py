@@ -9,6 +9,11 @@ Ids are hash('p<i>') etc. like the real ones (UBIGINT).
 from pathlib import Path
 
 import duckdb
+import pyarrow as pa
+
+from pipelines.core_v4.enrichment import english_works
+from pipelines.core_v4.enrichment.fingerprint import staging_stamp
+from pipelines.core_v4.enrichment.side_outputs import SideOutput
 
 PROJECTS = [
     # (i, title, summary, acronym, keywords, subjects)
@@ -48,12 +53,12 @@ def make_staging_fixture(path: Path) -> Path:
     con.execute(
         "CREATE TABLE work (id UBIGINT, openaireId VARCHAR, title VARCHAR, descriptions VARCHAR[],"
         " subjects STRUCT(subject STRUCT(scheme VARCHAR, value VARCHAR))[], container STRUCT(name VARCHAR),"
-        " countries VARCHAR[])"
+        " countries VARCHAR[], publicationDate DATE)"
     )
     for i, title, description, subject, container in WORKS:
         subjects = [] if subject is None else [{"subject": {"scheme": "keyword", "value": subject}}]
         con.execute(
-            "INSERT INTO work VALUES (hash(?), ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO work VALUES (hash(?), ?, ?, ?, ?, ?, ?, NULL)",
             [f"w{i}", f"w{i}", title, [description] if description else [], subjects,
              {"name": container} if container else None, ["DE"]],
         )
@@ -69,6 +74,16 @@ def make_staging_fixture(path: Path) -> Path:
         )
     con.close()
     return path
+
+
+def make_english_works(con: duckdb.DuckDBPyConnection, enrichment_dir: Path, files: int) -> None:
+    """The english_works files of the fixture, with works 1 to 3 as English. Work 4 has no text, so it has no language."""
+    language = SideOutput(enrichment_dir, "language", "work")
+    language.begin(reset=True)
+    ids = pa.array([work_id(i) for i in (1, 2, 3, 4)], pa.uint64())
+    language.write(pa.table({"id": ids, "language": ["eng_Latn"] * 3 + [None], "confidence": [0.9] * 4}))
+    language.finish(staging_stamp(con, "work"))
+    english_works.run(con, enrichment_dir, files)
 
 
 def project_id(i: int) -> int:

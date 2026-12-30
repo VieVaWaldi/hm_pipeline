@@ -26,5 +26,5 @@ rule core_v4_geolocation:
     log:
         str(LOGGING_PATH / f"core_v4_geolocation{CORE_V4_SUFFIX}.log"),
     shell:
-        "python -m pipelines.core_v4.enrichment.geolocation --variant {params.variant} "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.geolocation --variant {params.variant} "
         "--max-requests {params.max_requests} {params.permanent} &> {log}"

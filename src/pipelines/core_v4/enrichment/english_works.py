@@ -2,7 +2,7 @@
 The texts of all English works in numbered files, newest works first:
     <enrichment_dir>/english_works/work/part-<file>-000000.parquet     (id, title, description, subjects, container)
 
-GPU jobs read one small file each instead of all scanning the 400 GB staging. File 0 holds the newest works, so the most
+The dch and topics jobs read one small file each instead of all scanning the 400 GB staging. File 0 holds the newest works, so the most
 useful results come first. Works without a date come last. The order inside a file is random.
 
 Usage:
@@ -25,7 +25,7 @@ from common.log.logger import setup_logging
 from enrichment.nllb_translator.language_id import ENGLISH
 from pipelines.core_v4.enrichment.cli import add_common_args, resolve
 from pipelines.core_v4.enrichment.fingerprint import Stamp, describe, same, staging_stamp
-from pipelines.core_v4.enrichment.side_outputs import SCHEMAS, Shard, SideOutput
+from pipelines.core_v4.enrichment.side_outputs import SCHEMAS, SideOutput
 from pipelines.core_v4.enrichment.text_sources import field_sql, limit_memory, open_staging
 
 SCHEMA = SCHEMAS["english_works"]
@@ -103,26 +103,28 @@ def run(
 
 
 # ---- reading -------------------------------------------------------------------------------
-def english_file(enrichment_dir, shard: Shard) -> Tuple[Path, Stamp]:
-    """The file that belongs to this shard, and the stamp of the staging it came from."""
+def english_batches(
+    enrichment_dir, out: SideOutput, fields: Sequence[str], *, batch_size: int, limit: Optional[int], dry_run: bool
+) -> Tuple[Iterator[pa.RecordBatch], Stamp]:
+    """The works of file I for shard I/N of `out`, as batches of (id, full_text), and the stamp of the staging they came from.
+    The text is the same that text_sources.text_batches builds. Works that `out` already has are skipped, except in a dry run."""
     works = SideOutput(enrichment_dir, "english_works", "work")
     stamp, files = works.stamp(), works.parts()
     if stamp is None:
         raise RuntimeError(f"{works.dir} is not complete. Run the english_works step first.")
-    if shard.count != len(files):
-        raise ValueError(f"--shard {shard}: there are {len(files)} files of English works, so use I/{len(files)}")
-    return files[shard.index], stamp
-
-
-def english_batches(
-    file: Path, fields: Sequence[str], *, batch_size: int, exclude_ids_sql: Optional[str] = None, limit: Optional[int] = None
-) -> Iterator[pa.RecordBatch]:
-    """Streams (id, full_text) of one file, the same text that text_sources.text_batches builds from the staging."""
-    sql = f"SELECT e.id, concat_ws(' ', {', '.join(fields)}) AS full_text FROM read_parquet('{file}') e"
-    if exclude_ids_sql:
-        sql += f" WHERE NOT EXISTS (SELECT 1 FROM ({exclude_ids_sql}) d WHERE d.id = e.id)"
+    if out.shard.count != len(files):
+        raise ValueError(f"--shard {out.shard}: there are {len(files)} files of English works, so use I/{len(files)}")
+    sql = f"SELECT e.id, concat_ws(' ', {', '.join(fields)}) AS full_text FROM read_parquet('{files[out.shard.index]}') e"
+    if not dry_run:
+        # Unsharded: with a shard, done_ids_sql only returns ids with id % N == I, but here a shard is a file.
+        done_ids_sql = SideOutput(enrichment_dir, out.name, "work").done_ids_sql()
+        sql += f" WHERE NOT EXISTS (SELECT 1 FROM ({done_ids_sql}) d WHERE d.id = e.id)"
     if limit is not None:
         sql += f" LIMIT {int(limit)}"
+    return _stream(sql, batch_size), stamp
+
+
+def _stream(sql: str, batch_size: int) -> Iterator[pa.RecordBatch]:
     with duckdb.connect() as con:
         limit_memory(con)
         yield from con.execute(sql).to_arrow_reader(batch_size)
@@ -132,7 +134,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_common_args(parser, text=False, entities=False)
     add_resource_args(parser, default_threads=32)
-    parser.add_argument("--files", type=int, default=60, help="number of files, one per GPU job")
+    parser.add_argument("--files", type=int, default=60, help="number of files, one per dch or topics job")
     args = parser.parse_args()
     setup_logging("core_v4-english_works", "run")
     res = resolve(args)

@@ -6,14 +6,20 @@ CORE_V4_ORGANIZATION_ENRICHMENTS = ["regions", "geolocation"]
 
 # NLLB translates about 420 works/s on an A100, and about 140 projects/s because their texts are longer.
 # That is about 2 h per shard for 50M works. The runtime in nllb.smk is at least 3 times that, for slower GPUs.
+# Works of dch and topics are not in here, see CORE_V4_ENGLISH_FILES.
 CORE_V4_DEFAULT_SHARDS = {
     "nllb": {"project": 4, "work": 18},
     "language": {"work": 4},  # few, because each shard scans the whole works table
-    "topics": {"project": 8, "work": 40},
+    "topics": {"project": 8},
     "minorities": {"project": 8, "work": 40},
     "pillars": {"project": 8, "work": 40},
-    "dch": {"project": 2, "work": 60},  # works: also the number of english_works files
+    "dch": {"project": 2},
 }
+
+# english_works writes this many files and each of these enrichments runs one job per file.
+# Fixed, because another number would rebuild the files while jobs are still reading them.
+CORE_V4_ENGLISH_FILES = 1 if CORE_V4_LIMIT else 60
+CORE_V4_ENGLISH_ENRICHMENTS = ["dch", "topics"]
 
 
 wildcard_constraints:
@@ -43,6 +49,13 @@ def _core_v4_shards(name, entity):
     if name not in CORE_V4_DEFAULT_SHARDS:
         return 1
     override = config.get(f"shards_{name}") or config.get("shards")
+    if entity == "work" and name in CORE_V4_ENGLISH_ENRICHMENTS:
+        if override and int(override) != CORE_V4_ENGLISH_FILES:
+            raise WorkflowError(
+                f"{name} of works needs {CORE_V4_ENGLISH_FILES} shards, one per file of English works, not {override}. "
+                f"Use --config shards_{name} only with a target that has no works."
+            )
+        return CORE_V4_ENGLISH_FILES
     if override:
         return int(override)
     return 1 if CORE_V4_LIMIT else CORE_V4_DEFAULT_SHARDS[name][entity]

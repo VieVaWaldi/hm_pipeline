@@ -22,7 +22,7 @@ import pyarrow as pa
 from common.file_handling.path_utils import get_project_root_path
 from common.log.logger import setup_logging
 from pipelines.core_v4.enrichment.cli import add_common_args, resolve
-from pipelines.core_v4.enrichment.english_works import english_batches, english_file
+from pipelines.core_v4.enrichment.english_works import english_batches
 from pipelines.core_v4.enrichment.fingerprint import Stamp, staging_stamp
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 from pipelines.core_v4.enrichment.text_sources import open_staging, text_batches
@@ -68,11 +68,10 @@ def run_works(
     chunk_rows: int = CHUNK_ROWS,
 ) -> int:
     """Classifies one file of English works. Never opens the staging."""
-    file, stamp = english_file(enrichment_dir, shard)
     out = SideOutput(enrichment_dir, "dch", "work", shard=shard)
-    # Unsharded: with a shard, done_ids_sql only returns ids with id % N == I, but here a shard is a file.
-    done_sql = None if dry_run else SideOutput(enrichment_dir, "dch", "work").done_ids_sql()
-    batches = english_batches(file, DCH_FIELDS["work"], batch_size=chunk_rows, exclude_ids_sql=done_sql, limit=limit)
+    batches, stamp = english_batches(
+        enrichment_dir, out, DCH_FIELDS["work"], batch_size=chunk_rows, limit=limit, dry_run=dry_run
+    )
     return _classify(batches, stamp, classifier, out, limit=limit, dry_run=dry_run)
 
 

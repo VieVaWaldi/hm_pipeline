@@ -163,43 +163,31 @@ def text_sql(
 # OOM-killed), so open_staging caps itself: this share of the allocation, the rest is python, models, arrow batches.
 DUCKDB_MEM_SHARE = 0.4
 DUCKDB_MEM_MIN_MB = 2048
-_CGROUP_MEM_FILES = ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
 
 
-def slurm_memory_mb() -> Optional[int]:
-    """Memory of this job in MB from SLURM_MEM_PER_NODE, else SLURM_MEM_PER_CPU * SLURM_CPUS_PER_TASK, else the
-    cgroup limit; None when unknown (local dev, tests) or unlimited."""
-    try:
-        if os.environ.get("SLURM_MEM_PER_NODE"):
-            return int(os.environ["SLURM_MEM_PER_NODE"])
-        if os.environ.get("SLURM_MEM_PER_CPU") and os.environ.get("SLURM_CPUS_PER_TASK"):
-            return int(os.environ["SLURM_MEM_PER_CPU"]) * int(os.environ["SLURM_CPUS_PER_TASK"])
-    except ValueError:
-        pass
-    for f in _CGROUP_MEM_FILES:
-        try:
-            raw = Path(f).read_text().strip()
-        except OSError:
-            continue
-        if raw.isdigit() and int(raw) < 2**60:  # "max" / ~2**63 = unlimited
-            return int(raw) // 2**20
-    return None
+def job_memory_mb() -> Optional[int]:
+    """Memory of this job in MB, None when unknown (local dev, tests). The Snakemake rules set JOB_MEM_MB, because
+    Snakemake removes all SLURM_* variables from its jobs. SLURM_MEM_PER_NODE is only there in a manual sbatch."""
+    mb = os.environ.get("JOB_MEM_MB") or os.environ.get("SLURM_MEM_PER_NODE")
+    return int(mb) if mb else None
 
 
 def duckdb_memory_limit() -> Optional[str]:
     """DuckDB `memory_limit` value (40% of the job's memory, at least 2 GB) or None if the allocation is unknown."""
-    mb = slurm_memory_mb()
-    if not mb or mb <= 0:
+    mb = job_memory_mb()
+    if not mb:
         return None
     return f"{max(int(mb * DUCKDB_MEM_SHARE), DUCKDB_MEM_MIN_MB)}MB"
 
 
 def limit_memory(con: duckdb.DuckDBPyConnection) -> None:
-    """Caps DuckDB's memory to the SLURM allocation when known (see duckdb_memory_limit)."""
+    """Caps DuckDB's memory to a share of the job's memory when known (see duckdb_memory_limit)."""
     limit = duckdb_memory_limit()
     if limit:
         con.execute(f"SET memory_limit = '{limit}'")
         logging.info(f"duckdb memory_limit = {limit}")
+    else:
+        logging.warning("duckdb memory_limit not set: the job's memory is unknown, duckdb may use 80% of the machine")
 
 
 def open_staging(db_path: Optional[Union[str, Path]] = None) -> duckdb.DuckDBPyConnection:

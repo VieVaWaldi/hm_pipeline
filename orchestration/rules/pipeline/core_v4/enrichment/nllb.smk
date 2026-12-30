@@ -18,4 +18,4 @@ rule core_v4_nllb:
         _core_v4_log("nllb"),
     shell:
         "HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "
-        "python -m pipelines.core_v4.enrichment.nllb_translation {params.args} &> {log} && touch {output}"
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.nllb_translation {params.args} &> {log} && touch {output}"

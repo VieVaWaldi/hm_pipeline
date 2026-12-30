@@ -16,4 +16,4 @@ rule core_v4_theme:
     log:
         _core_v4_log("theme"),
     shell:
-        "python -m pipelines.core_v4.enrichment.theme {params.args} &> {log} && touch {output}"
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.theme {params.args} &> {log} && touch {output}"

@@ -26,7 +26,7 @@ from enrichment.nllb_translator.language_id import ENGLISH
 from pipelines.core_v4.enrichment.cli import add_common_args, resolve
 from pipelines.core_v4.enrichment.fingerprint import Stamp, describe, same, staging_stamp
 from pipelines.core_v4.enrichment.side_outputs import SCHEMAS, SideOutput
-from pipelines.core_v4.enrichment.text_sources import field_sql, limit_memory, open_staging
+from pipelines.core_v4.enrichment.text_sources import field_sql, limit_memory, open_staging, use_own_temp_dir
 
 SCHEMA = SCHEMAS["english_works"]
 MAX_DESCRIPTION_CHARS = 5_000  # BERT reads at most 512 tokens
@@ -127,6 +127,7 @@ def english_batches(
 def _stream(sql: str, batch_size: int) -> Iterator[pa.RecordBatch]:
     with duckdb.connect() as con:
         limit_memory(con)
+        use_own_temp_dir(con)
         yield from con.execute(sql).to_arrow_reader(batch_size)
 
 

@@ -166,3 +166,22 @@ def test_open_staging_sets_memory_limit_only_when_known(monkeypatch, no_mem_info
     limit = con.execute("SELECT current_setting('memory_limit')").fetchone()[0]
     con.close()
     assert limit != default and limit.startswith(("3.7", "3.9", "4.0")), limit
+
+
+def test_every_connection_has_its_own_temp_folder(tmp_path):
+    """Parallel jobs that share one folder overwrite each other's data ("Could not read enough bytes from file")."""
+    db = tmp_path / "big.duckdb"
+    with duckdb.connect(str(db)) as con:
+        con.execute("CREATE TABLE t AS SELECT md5(i::VARCHAR) || md5((i + 1)::VARCHAR) AS s FROM range(1000000) r(i)")
+
+    folders = set()
+    for _ in range(2):
+        with text_sources.open_staging(db) as con:
+            con.execute("SET memory_limit = '60MB'")
+            con.execute("SET threads = 1")
+            con.execute("SELECT * FROM t ORDER BY s").fetchone()
+            (used,) = tmp_path.glob("big.duckdb.tmp*")
+            folders.add(used.name)
+            assert any(used.iterdir())
+        assert not used.exists()
+    assert len(folders) == 2

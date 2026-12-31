@@ -9,7 +9,7 @@
 from common.config.pipelines import get_pipeline_paths
 
 CORE_V4_LIMIT = int(config["limit"]) if config.get("limit") else None
-CORE_V4_VARIANT = "limit" if CORE_V4_LIMIT else "full"
+CORE_V4_LIMIT_FLAG = "--limit" if CORE_V4_LIMIT else ""
 CORE_V4_SUFFIX = "_limit" if CORE_V4_LIMIT else ""
 CORE_V4_PIPELINE = f"core_v4{CORE_V4_SUFFIX}"
 

@@ -75,12 +75,12 @@ def run_entity(
     shard: Shard,
     *,
     cfg: Optional[Dict] = None,
-    limit: Optional[int] = None,
-    dry_run: bool = False,
+    test_rows: Optional[int] = None,
     allow_untranslated: bool = False,
     batch_size: int = 100_000,
 ) -> Dict[str, object]:
     cfg = cfg or load_config()
+    dry_run = test_rows is not None
     stamp = staging_stamp(con, entity)
     query = pillars_sql(
         entity,
@@ -91,7 +91,7 @@ def run_entity(
             enrichment_dir=enrichment_dir,
             allow_untranslated=allow_untranslated,
             shard=shard,
-            limit=limit,
+            limit=test_rows,
         ),
     )
     out = SideOutput(enrichment_dir, "pillars", entity, shard=shard)
@@ -123,8 +123,7 @@ def run_entity(
     result = {"rows": total, "rows_any": any_pillar, "counts": dict(zip(PILLARS, per_pillar)), "rates": rates, "flagged": flagged}
     if not dry_run:
         (out.dir / f"_match_rates-{shard.index}.json").write_text(json.dumps(result, indent=1))
-        if limit is None:
-            out.finish(stamp)
+        out.finish(stamp)
     return result
 
 
@@ -142,8 +141,7 @@ def main() -> None:
             entity,
             cfg.enrichment_dir,
             cfg.shard,
-            limit=cfg.limit,
-            dry_run=cfg.dry_run,
+            test_rows=cfg.test_rows,
             allow_untranslated=args.allow_untranslated,
             batch_size=args.batch_size,
         )

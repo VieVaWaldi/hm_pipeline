@@ -63,12 +63,12 @@ say what was processed. Recompute them wholesale (pure SQL/CPU, cheap) or write 
 - One streaming Arrow cursor per run (`text_sources.text_batches`), no `OFFSET`, no `fetchall()`.
 - Resume by anti-joining against the ids already in the side parquet (`exclude_ids_sql=out.done_ids_sql()`).
 - There is no `ORDER BY` (too expensive on 50M rows): never rely on row order or offsets.
-- Every CLI uses `cli.add_common_args` / `cli.resolve`: `--db`, `--variant`, `--enrichment-dir`,
-  `--limit N`, `--test N` (dry run, no writes), `--shard I/N`, `--entity`, `--allow-untranslated`.
+- Every CLI uses `cli.add_common_args` / `cli.resolve`: `--db`, `--limit` (dev sample paths), `--enrichment-dir`,
+  `--test N` (dry run, no writes), `--shard I/N`, `--entity`, `--allow-untranslated`.
 
 ## Staging fingerprint
 
-Side outputs are never cleared when staging is rebuilt (a rebuild with another `--limit` / dump leaves the old
+Side outputs are never cleared when staging is rebuilt (a rebuild with another sample size or dump leaves the old
 rows behind), so every `_SUCCESS` records what it was computed against: `fingerprint.staging_stamp(con,
 entity)` = `{n: row count, sum: sum of the ids, xor: xor of the ids}`, one scan of the `id` column (cheap for 50M works),
 order independent. Each enrichment computes it at the start of its run and passes it to `SideOutput.finish(stamp)`; the shards of one output

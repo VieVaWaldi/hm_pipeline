@@ -17,7 +17,7 @@ Usage:
     uv run python -m pipelines.core_v4.enrichment.minorities --entity project
     uv run python -m pipelines.core_v4.enrichment.minorities --shard 1/4 --workers 32
     uv run python -m pipelines.core_v4.enrichment.minorities --test 5000          # dry run, no writes
-    uv run python -m pipelines.core_v4.enrichment.minorities --limit 200000 --review 200
+    uv run python -m pipelines.core_v4.enrichment.minorities --limit --review 200
         # --review N writes <dir>/minorities/<entity>/review-<shard>.csv: up to N snippets for each
         # of the 20 most frequent keywords, for the manual precision check (label the `correct` column)
 """
@@ -102,8 +102,7 @@ def run_entity(
     enrichment_dir: str,
     shard: Shard,
     *,
-    limit: Optional[int] = None,
-    dry_run: bool = False,
+    test_rows: Optional[int] = None,
     reset: bool = False,
     allow_untranslated: bool = False,
     typo: bool = True,
@@ -111,6 +110,7 @@ def run_entity(
     batch_size: int = 5_000,
     review: int = 0,
 ) -> Dict[str, object]:
+    dry_run = test_rows is not None
     stamp = staging_stamp(con, entity)
     out = SideOutput(enrichment_dir, "minorities", entity, shard=shard)
     seen = SideOutput(enrichment_dir, "minorities/seen", entity, shard=shard, schema=SEEN_SCHEMA)
@@ -159,7 +159,7 @@ def run_entity(
             allow_untranslated=allow_untranslated,
             shard=shard,
             exclude_ids_sql=None if dry_run else seen.done_ids_sql(),
-            limit=limit,
+            limit=test_rows,
         )
         for batch in batches:
             ids = batch.column("id").to_pylist()
@@ -193,11 +193,8 @@ def run_entity(
         for kw, n in keyword_counts.items():
             previous[kw] = previous.get(kw, 0) + n
         counts_file.write_text(json.dumps(dict(sorted(previous.items(), key=lambda kv: -kv[1])), ensure_ascii=False, indent=1))
-        if limit is None:
-            out.finish(stamp)
-            seen.finish(stamp)
-        else:
-            logging.info(f"[{entity}] --limit given: not marking the output complete (no _SUCCESS)")
+        out.finish(stamp)
+        seen.finish(stamp)
     return {**totals, "top_keywords": top}
 
 
@@ -231,8 +228,7 @@ def main() -> None:
             rules,
             cfg.enrichment_dir,
             cfg.shard,
-            limit=cfg.limit,
-            dry_run=cfg.dry_run,
+            test_rows=cfg.test_rows,
             reset=args.reset,
             allow_untranslated=args.allow_untranslated,
             typo=not args.no_typos,

@@ -88,8 +88,6 @@ def test_crash_leaves_no_usable_output_and_a_rerun_repairs_it(con, tmp_path, mon
     assert [path.name for path in (tmp_path / "english_works").iterdir()] == ["work"]
 
 
-def test_dry_run_writes_nothing_and_a_limited_run_is_not_complete(con, tmp_path):
-    english_works.run(con, tmp_path, FILES, limit=2, write=False)
+def test_dry_run_writes_nothing(con, tmp_path):
+    english_works.run(con, tmp_path, FILES, test_rows=2)
     assert not (tmp_path / "english_works").exists()
-    english_works.run(con, tmp_path, FILES, limit=2)
-    assert not SideOutput(tmp_path, "english_works", "work").is_complete()

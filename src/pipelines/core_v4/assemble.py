@@ -455,8 +455,8 @@ def resolve_paths(args: argparse.Namespace) -> tuple:
     if not (staging_db and enrichment_dir and out):
         r = resolve(
             argparse.Namespace(
-                db=args.staging_db, variant="limit" if args.limit else "full", enrichment_dir=args.enrichment_dir, shard="0/1",
-                limit=None, test=None, entity=args.entity,
+                db=args.staging_db, limit=args.limit, enrichment_dir=args.enrichment_dir, shard="0/1",
+                test=None, entity=args.entity,
             )
         )
         staging_db, enrichment_dir = r.db, r.enrichment_dir

@@ -84,4 +84,4 @@ def _core_v4_log(name, entity="{entity}"):
 
 
 def _core_v4_args(wildcards):
-    return f"--variant {CORE_V4_VARIANT} --entity {wildcards.entity} --shard {wildcards.shard}/{wildcards.n}"
+    return f"{CORE_V4_LIMIT_FLAG} --entity {wildcards.entity} --shard {wildcards.shard}/{wildcards.n}"

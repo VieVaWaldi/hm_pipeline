@@ -12,7 +12,6 @@ rule core_v4_topics_model:
     output:
         f"{CORE_V4_PATHS['enrichment_dir']}/topics/tfidf_model.pkl",
     params:
-        variant=CORE_V4_VARIANT,
         untranslated=CORE_V4_UNTRANSLATED_FLAG,
     resources:
         slurm_partition=CORE_V4_PARTITION,
@@ -22,7 +21,7 @@ rule core_v4_topics_model:
     log:
         str(LOGGING_PATH / f"core_v4_topics_model{CORE_V4_SUFFIX}.log"),
     shell:
-        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.topic_modelling --variant {params.variant} "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.topic_modelling {CORE_V4_LIMIT_FLAG} "
         "--build-model {params.untranslated} "
         "--mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"
 
@@ -65,8 +64,6 @@ rule core_v4_topics_works:
         _core_v4_topics_model_if_missing,
     output:
         temp(_core_v4_sentinel("topics", entity="work")),
-    params:
-        variant=CORE_V4_VARIANT,
     resources:
         slurm_partition=CORE_V4_PARTITION,
         mem_mb=32000,  # an estimate, not measured yet
@@ -75,5 +72,5 @@ rule core_v4_topics_works:
     log:
         _core_v4_log("topics", entity="work"),
     shell:
-        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.topic_modelling --variant {params.variant} --entity work "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.topic_modelling {CORE_V4_LIMIT_FLAG} --entity work "
         "--shard {wildcards.shard}/{wildcards.n} --threads {resources.cpus_per_task} &> {log} && touch {output}"

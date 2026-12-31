@@ -101,14 +101,22 @@ def test_run_entity_writes_and_success_gates_text_sources(staging, tmp_path):
     assert run_entity(staging, "project", ["title", "summary"], FakeLid(), tr, str(edir))["rows"] == 0 and tr.calls == 0
 
 
-def test_partial_run_writes_no_success_and_resumes(staging, tmp_path):
+def test_crash_writes_no_success_and_a_rerun_resumes(staging, tmp_path):
     edir = tmp_path / "enrich"
-    run_entity(staging, "work", ["title", "description"], FakeLid(), FakeTranslator(), str(edir), limit=1)
+
+    class CrashingLid(FakeLid):
+        def predict(self, text):
+            if text == "Only a title":
+                raise RuntimeError("killed")
+            return super().predict(text)
+
+    with pytest.raises(RuntimeError, match="killed"):
+        run_entity(staging, "work", ["title", "description"], CrashingLid(), FakeTranslator(), str(edir), chunk_rows=1)
     assert not SideOutput(edir, "nllb/seen", "work").is_complete()
     with pytest.raises(NllbNotReadyError):
         text_sql("work", ["title"], enrichment_dir=edir)
     counters = run_entity(staging, "work", ["title", "description"], FakeLid(), FakeTranslator(), str(edir))
-    assert counters["rows"] == 2  # 3 rows have text, one was already done
+    assert counters["rows"] == 1  # 3 rows have text, two were already done
     assert SideOutput(edir, "nllb/seen", "work").is_complete()
     ids = {r[0] for r in SideOutput(edir, "nllb/seen", "work").read_all(duckdb.connect()).fetchall()}
     assert ids == {work_id(1), work_id(2), work_id(3)}
@@ -116,7 +124,7 @@ def test_partial_run_writes_no_success_and_resumes(staging, tmp_path):
 
 def test_dry_run_writes_nothing(staging, tmp_path):
     edir = tmp_path / "enrich"
-    run_entity(staging, "project", ["title", "summary"], FakeLid(), FakeTranslator(), str(edir), dry_run=True, limit=2)
+    run_entity(staging, "project", ["title", "summary"], FakeLid(), FakeTranslator(), str(edir), test_rows=2)
     assert not edir.exists()
 
 

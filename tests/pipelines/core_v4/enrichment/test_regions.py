@@ -1,6 +1,7 @@
 import csv
 
 import duckdb
+import pyarrow as pa
 import pytest
 
 from common.countries import VALID_CODES
@@ -60,11 +61,12 @@ def test_country_fallback_order(tmp_path):
 def test_test_mode_writes_nothing(tmp_path):
     con = open_db(make_staging_fixture(tmp_path / "s.duckdb"))
     out = SideOutput(tmp_path / "e", "regions", "organization")
-    assert run(con, out, limit=1, write=False) == 1 and not out.dir.exists()
+    assert run(con, out, test_rows=1) == 1 and not out.dir.exists()
 
 
-def test_limited_run_is_not_complete_and_resumes(tmp_path):
+def test_resume_only_adds_missing_organizations(tmp_path):
     con = open_db(make_staging_fixture(tmp_path / "s.duckdb"))
     out = SideOutput(tmp_path / "e", "regions", "organization")
-    assert run(con, out, limit=1) == 1 and not out.is_complete()
+    org_1 = con.execute("SELECT id FROM organization WHERE legalName = 'Org 1'").fetchone()[0]
+    out.write(pa.table({"id": pa.array([org_1], pa.uint64()), "region": ["Central Europe"]}))
     assert run(con, out) == 1 and out.is_complete()

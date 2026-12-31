@@ -85,11 +85,11 @@ def write_files(con: duckdb.DuckDBPyConnection, folder: Path, files: int) -> Non
 
 
 def run(
-    con: duckdb.DuckDBPyConnection, enrichment_dir, files: int, *, limit: Optional[int] = None, write: bool = True
+    con: duckdb.DuckDBPyConnection, enrichment_dir, files: int, *, test_rows: Optional[int] = None
 ) -> None:
     language, stamp = language_of(con, enrichment_dir)
-    assign_files(con, language, files, limit)
-    if not write:
+    assign_files(con, language, files, limit=test_rows)
+    if test_rows is not None:
         return
     out = SideOutput(enrichment_dir, "english_works", "work")
     unfinished = out.dir.with_name("work.unfinished")  # moved into place at the end, so a crash leaves nothing usable
@@ -98,13 +98,12 @@ def run(
     write_files(con, unfinished, files)
     shutil.rmtree(out.dir, ignore_errors=True)
     unfinished.rename(out.dir)
-    if limit is None:
-        out.finish(stamp)
+    out.finish(stamp)
 
 
 # ---- reading -------------------------------------------------------------------------------
 def english_batches(
-    enrichment_dir, out: SideOutput, fields: Sequence[str], *, batch_size: int, limit: Optional[int], dry_run: bool
+    enrichment_dir, out: SideOutput, fields: Sequence[str], *, batch_size: int, test_rows: Optional[int]
 ) -> Tuple[Iterator[pa.RecordBatch], Stamp]:
     """The works of file I for shard I/N of `out`, as batches of (id, full_text), and the stamp of the staging they came from.
     The text is the same that text_sources.text_batches builds. Works that `out` already has are skipped, except in a dry run."""
@@ -115,12 +114,12 @@ def english_batches(
     if out.shard.count != len(files):
         raise ValueError(f"--shard {out.shard}: there are {len(files)} files of English works, so use I/{len(files)}")
     sql = f"SELECT e.id, concat_ws(' ', {', '.join(fields)}) AS full_text FROM read_parquet('{files[out.shard.index]}') e"
-    if not dry_run:
+    if test_rows is None:
         # Unsharded: with a shard, done_ids_sql only returns ids with id % N == I, but here a shard is a file.
         done_ids_sql = SideOutput(enrichment_dir, out.name, "work").done_ids_sql()
         sql += f" WHERE NOT EXISTS (SELECT 1 FROM ({done_ids_sql}) d WHERE d.id = e.id)"
-    if limit is not None:
-        sql += f" LIMIT {int(limit)}"
+    else:
+        sql += f" LIMIT {int(test_rows)}"
     return _stream(sql, batch_size), stamp
 
 
@@ -143,7 +142,7 @@ def main() -> None:
         raise SystemExit("english_works sorts all works by date: run it unsharded")
     with open_staging(res.db) as con:
         apply_duckdb_limits(con, args.mem_mb, args.threads)
-        run(con, res.enrichment_dir, args.files, limit=res.limit, write=not res.dry_run)
+        run(con, res.enrichment_dir, args.files, test_rows=res.test_rows)
 
 
 if __name__ == "__main__":

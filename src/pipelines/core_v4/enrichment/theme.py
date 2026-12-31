@@ -125,7 +125,7 @@ def main() -> None:
         if args.sweep:
             sweep(con, entity, r.enrichment_dir, taxonomy, themes)
         else:
-            run(con, entity, r.enrichment_dir, taxonomy, themes, min_score, shard=r.shard, dry_run=r.dry_run,
+            run(con, entity, r.enrichment_dir, taxonomy, themes, min_score, shard=r.shard, dry_run=r.test_rows is not None,
                 allow_incomplete=args.allow_incomplete, staging_catalog="stg")
 
 

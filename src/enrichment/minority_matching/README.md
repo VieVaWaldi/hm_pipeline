@@ -38,7 +38,7 @@ Tags project/work text with the minority groups in `minorities_raw` (Wikidata ha
 - `_keyword_counts-<shard>.json`: rows hit per keyword (additive across resumed runs).
 - `--review N`: writes `review-<shard>.csv` with up to N snippets for each of the 20 most frequent keywords
   (`keyword,id,typo,capitalised_only,snippet,correct`, match marked `[[...]]`); fill `correct` by hand.
-  Run it on a representative sample: `--limit 200000 --review 200`.
+  Run it on a sample: `--limit --review 200` uses the staging of a limit run.
 - `--test N`: dry run, prints rows/hits/top keywords, writes nothing.
 
 ## Status of measurements

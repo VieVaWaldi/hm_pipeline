@@ -44,8 +44,7 @@ def run_projects(
     enrichment_dir,
     *,
     shard: Shard = Shard(),
-    limit: Optional[int] = None,
-    dry_run: bool = False,
+    test_rows: Optional[int] = None,
     allow_untranslated: bool = False,
     chunk_rows: int = CHUNK_ROWS,
 ) -> int:
@@ -53,9 +52,9 @@ def run_projects(
     out = SideOutput(enrichment_dir, "dch", "project", shard=shard)
     batches = text_batches(
         con, "project", DCH_FIELDS["project"], batch_size=chunk_rows, enrichment_dir=enrichment_dir,
-        allow_untranslated=allow_untranslated, shard=shard, exclude_ids_sql=None if dry_run else out.done_ids_sql(), limit=limit,
+        allow_untranslated=allow_untranslated, shard=shard, exclude_ids_sql=out.done_ids_sql() if test_rows is None else None, limit=test_rows,
     )
-    return _classify(batches, staging_stamp(con, "project"), classifier, out, limit=limit, dry_run=dry_run)
+    return _classify(batches, staging_stamp(con, "project"), classifier, out, dry_run=test_rows is not None)
 
 
 def run_works(
@@ -63,19 +62,18 @@ def run_works(
     enrichment_dir,
     *,
     shard: Shard = Shard(),
-    limit: Optional[int] = None,
-    dry_run: bool = False,
+    test_rows: Optional[int] = None,
     chunk_rows: int = CHUNK_ROWS,
 ) -> int:
     """Classifies one file of English works. Never opens the staging."""
     out = SideOutput(enrichment_dir, "dch", "work", shard=shard)
     batches, stamp = english_batches(
-        enrichment_dir, out, DCH_FIELDS["work"], batch_size=chunk_rows, limit=limit, dry_run=dry_run
+        enrichment_dir, out, DCH_FIELDS["work"], batch_size=chunk_rows, test_rows=test_rows
     )
-    return _classify(batches, stamp, classifier, out, limit=limit, dry_run=dry_run)
+    return _classify(batches, stamp, classifier, out, dry_run=test_rows is not None)
 
 
-def _classify(batches: Iterable[pa.RecordBatch], stamp: Stamp, classifier, out: SideOutput, *, limit: Optional[int], dry_run: bool) -> int:
+def _classify(batches: Iterable[pa.RecordBatch], stamp: Stamp, classifier, out: SideOutput, *, dry_run: bool) -> int:
     """Writes one part per batch. `classifier` is anything with enrich(list[str]) -> list[float].
     Returns the number of rows classified in this call."""
     if not dry_run:
@@ -92,8 +90,8 @@ def _classify(batches: Iterable[pa.RecordBatch], stamp: Stamp, classifier, out: 
         n_dch += sum(is_dch)
         elapsed = max(time.time() - t0, 1e-9)
         logging.info(f"[{'TEST ' if dry_run else ''}{out.entity}] {total:,} rows  DCH={n_dch:,}  ({total / elapsed:,.0f} seq/s)")
-    if not dry_run and limit is None:
-        out.finish(stamp)  # a --limit run is partial: never mark it complete
+    if not dry_run:
+        out.finish(stamp)
     return total
 
 
@@ -105,12 +103,12 @@ def main() -> None:
     r = resolve(args)
 
     setup_logging("enrichment-dch_classification", "bert_inference_v4")
-    logging.info(f"Mode: {'TEST (no writes)' if r.dry_run else 'PRODUCTION'}  db={r.db}  shard={r.shard}")
+    logging.info(f"Mode: {'TEST (no writes)' if r.test_rows is not None else 'PRODUCTION'}  db={r.db}  shard={r.shard}")
 
     from enrichment.dch_classification.dch_classifier import DchClassifier  # imports torch: keep out of module import
 
     classifier = DchClassifier.load(get_project_root_path() / "data" / "models" / "bert_classifier")
-    options = dict(shard=r.shard, limit=r.limit, dry_run=r.dry_run, chunk_rows=args.chunk_rows)
+    options = dict(shard=r.shard, test_rows=r.test_rows, chunk_rows=args.chunk_rows)
     if "project" in r.entities:
         with open_staging(r.db) as con:
             run_projects(con, classifier, r.enrichment_dir, allow_untranslated=args.allow_untranslated, **options)

@@ -9,7 +9,7 @@ CORE_V4_ENRICHMENTS = {
 
 # NLLB translates about 140 projects/s on an A100.
 # For dch, topics and minorities these are the shards of projects. Works have CORE_V4_ENGLISH_FILES.
-CORE_V4_DEFAULT_SHARDS = {
+CORE_V4_SHARDS = {
     "nllb": 4,
     "language": 4,  # few, because each shard scans the whole works table
     "topics": 8,
@@ -48,19 +48,9 @@ CORE_V4_UNTRANSLATED_FLAG = "--allow-untranslated" if "nllb" in CORE_V4_OFF else
 
 
 def _core_v4_shards(name, entity):
-    if name not in CORE_V4_DEFAULT_SHARDS:
-        return 1
-    override = config.get(f"shards_{name}") or config.get("shards")
     if entity == "work" and name in CORE_V4_ENGLISH_ENRICHMENTS:
-        if override and int(override) != CORE_V4_ENGLISH_FILES:
-            raise WorkflowError(
-                f"{name} of works needs {CORE_V4_ENGLISH_FILES} shards, one per file of English works, not {override}. "
-                f"Use --config shards_{name} only with a target that has no works."
-            )
         return CORE_V4_ENGLISH_FILES
-    if override:
-        return int(override)
-    return 1 if CORE_V4_LIMIT else CORE_V4_DEFAULT_SHARDS[name]
+    return 1 if CORE_V4_LIMIT else CORE_V4_SHARDS.get(name, 1)
 
 
 def _core_v4_success(name, entity):

@@ -1,7 +1,6 @@
 # --config keys, all optional:
 #   limit=N                     dev sample of N projects, works and organizations, written to separate *_limit files
 #   skip=nllb,dch               leave these enrichments out
-#   unfinished=dch              build the works file with the dch results that exist so far
 #   shards=N                    shard count of every enrichment
 #   shards_<name>=N             shard count of one enrichment
 #   geolocation_max_requests=N  Mapbox budget, geolocation only runs when N > 0

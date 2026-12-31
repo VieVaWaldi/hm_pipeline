@@ -16,6 +16,7 @@ Normally Snakemake runs it, see [orchestration/README.md](../../../orchestration
 ```bash
 uv run python -m pipelines.core_v4.assemble --entity project
 uv run python -m pipelines.core_v4.assemble --entity work --mem-mb 200000 --threads 32
+uv run python -m pipelines.core_v4.assemble --entity work --limit   # reads and writes the files of a limit run
 ```
 
 It stops when an enrichment is not finished (no `_SUCCESS`) or ran on a different staging. To build anyway:
@@ -23,7 +24,6 @@ It stops when an enrichment is not finished (no `_SUCCESS`) or ran on a differen
 | option | effect |
 |---|---|
 | `--skip nllb,dch` | does not read these enrichments, their columns get the defaults below |
-| `--allow-unfinished dch` | only for works: uses the results that exist so far. Works without one count as not classified. |
 | `--allow-stale nllb` | uses results from a different staging, matched by id. A text that changed under the same id keeps its old result. |
 
 All other options: `--help`.

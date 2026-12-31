@@ -30,7 +30,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Optional, Set, Union
+from typing import Optional, Union
 
 import duckdb
 import pyarrow as pa
@@ -239,17 +239,6 @@ class SideOutput:
     def stamp(self) -> Optional[Stamp]:
         """The staging stamp in `_SUCCESS`; None when there is no `_SUCCESS` or it is a legacy (empty) one."""
         return _read_stamp(self.success_path)
-
-    def finished_shards(self) -> Dict[Shard, Optional[Stamp]]:
-        """The shards that are done while others are not, and the staging stamp each one ran against."""
-        shards = {}
-        for marker in self.dir.glob(f"{SUCCESS_FILE}.*-of-*"):
-            index, _, count = marker.name.removeprefix(f"{SUCCESS_FILE}.").partition("-of-")
-            shards[Shard(int(index), int(count))] = _read_stamp(marker)
-        return shards
-
-    def shards_with_parts(self) -> Set[int]:
-        return {int(_PART_RE.match(p.name).group(1)) for p in self.parts()}
 
     def is_complete(self) -> bool:
         return self.success_path.exists()

@@ -5,7 +5,6 @@ Tables, columns and options: READ_ASSEMBLE.md
 Usage:
     uv run python -m pipelines.core_v4.assemble --entity project
     uv run python -m pipelines.core_v4.assemble --entity work --mem-mb 200000 --threads 32
-    uv run python -m pipelines.core_v4.assemble --entity work --allow-unfinished dch
 """
 
 import argparse
@@ -32,7 +31,6 @@ from pipelines.core_v4.enrichment import fingerprint
 from pipelines.core_v4.enrichment.cli import resolve
 from pipelines.core_v4.enrichment.side_outputs import SideOutput
 
-# The side outputs that go into each file.
 FILE_ENRICHMENTS = {
     "project": [
         *((name, "project") for name in ["nllb", "topics", "theme", "dch", "minorities", "pillars"]),
@@ -42,7 +40,6 @@ FILE_ENRICHMENTS = {
     "work": [(name, "work") for name in ["language", "topics", "dch"]],
 }
 SKIPPABLE = list(dict.fromkeys(name for enrichments in FILE_ENRICHMENTS.values() for name, _ in enrichments))
-CAN_BE_UNFINISHED = ["dch"]  # of works only, their classifier needs more GPU time than we may get
 
 _WORK_TYPES = "('product', 'work')"
 
@@ -63,45 +60,17 @@ def _needed_outputs(entity: str, skip: Iterable[str]):
             yield name, n, out_entity
 
 
-def check_complete(enrichment_dir, entity: str, skip: Iterable[str] = (), allow_unfinished: Iterable[str] = ()) -> None:
-    """Raises AssembleError listing every side output this file needs that has no `_SUCCESS`. Those in `allow_unfinished`
-    only need some results."""
-    missing = []
-    for name, n, out_entity in _needed_outputs(entity, skip):
-        out = SideOutput(enrichment_dir, n, out_entity)
-        if out.is_complete():
-            continue
-        if name not in allow_unfinished:
-            missing.append(str(out.dir))
-        elif not out.parts():
-            raise AssembleError(f"--allow-unfinished {name}: there are no results at all in {out.dir}. Use --skip {name} to build without them")
+def check_complete(enrichment_dir, entity: str, skip: Iterable[str] = ()) -> None:
+    """Raises AssembleError listing every side output this file needs that has no `_SUCCESS` and is not skipped."""
+    missing = [
+        str(o.dir)
+        for _, n, out_entity in _needed_outputs(entity, skip)
+        if not (o := SideOutput(enrichment_dir, n, out_entity)).is_complete()
+    ]
     if missing:
         raise AssembleError(
             "side outputs without _SUCCESS block assembly (finish them, or pass --skip <name> to build without them): "
             + ", ".join(missing)
-        )
-
-
-def _recorded_stamps(enrichment_dir, out: SideOutput) -> List[Optional[fingerprint.Stamp]]:
-    """The stagings that `out` was computed against, according to its markers."""
-    if out.is_complete():
-        return [out.stamp()]
-    # A shard that is not finished has no marker. But every shard reads its works from english_works, which has one.
-    english_works = SideOutput(enrichment_dir, "english_works", "work")
-    return [english_works.stamp(), *out.finished_shards().values()]
-
-
-def log_unfinished(enrichment_dir, entity: str, allow_unfinished: Iterable[str]) -> None:
-    for name in allow_unfinished:
-        out = SideOutput(enrichment_dir, name, entity)
-        if out.is_complete():
-            continue
-        shards = len(SideOutput(enrichment_dir, "english_works", "work").parts())  # one shard per file
-        finished = {shard.index for shard in out.finished_shards()}
-        partial = out.shards_with_parts() - finished
-        logging.warning(
-            f"UNFINISHED side output used because of --allow-unfinished {name}: {len(finished)} of {shards} shards are finished, "
-            f"{len(partial)} more have some results. All other works stay NULL"
         )
 
 
@@ -113,7 +82,7 @@ def check_current(
     allow_stale: Iterable[str] = (),
     catalog: str = "stg",
 ) -> List[str]:
-    """Raises AssembleError for every needed side output whose fingerprint is not the current staging's
+    """Raises AssembleError for every needed side output whose `_SUCCESS` fingerprint is not the current staging's
     (a stale output, e.g. computed before a staging rebuild), except those named in `allow_stale`. Returns the
     names that were let through although stale. Call after check_complete."""
     allow_stale = set(allow_stale)
@@ -121,12 +90,12 @@ def check_current(
     stale, allowed = [], []
     for name, n, out_entity in _needed_outputs(entity, skip):
         out = SideOutput(enrichment_dir, n, out_entity)
+        done = out.stamp()
         if out_entity not in expected:
             expected[out_entity] = fingerprint.staging_stamp(con, out_entity, catalog=catalog)
-        different = [s for s in _recorded_stamps(enrichment_dir, out) if not fingerprint.same(s, expected[out_entity])]
-        if not different:
+        if fingerprint.same(done, expected[out_entity]):
             continue
-        detail = f"{out.dir}: computed against {fingerprint.describe(different[0])}, staging has {fingerprint.describe(expected[out_entity])}"
+        detail = f"{out.dir}: computed against {fingerprint.describe(done)}, staging has {fingerprint.describe(expected[out_entity])}"
         if name in allow_stale:
             allowed.append(name)
             logging.warning(f"STALE side output used because of --allow-stale {name}: {detail}")
@@ -159,7 +128,7 @@ def _one_per_id(sides: _Sides, name: str) -> str:
     return f"(SELECT DISTINCT ON (id) * FROM ({sides.sql(name)}))"
 
 
-# ---- project -------------------------------------------------------------------------------
+# ---- project / work ------------------------------------------------------------------------
 def build_project(con: duckdb.DuckDBPyConnection, sides: _Sides) -> None:
     con.execute(
         f"""
@@ -185,9 +154,8 @@ def build_project(con: duckdb.DuckDBPyConnection, sides: _Sides) -> None:
     )
 
 
-# ---- work ----------------------------------------------------------------------------------
 def build_work(con: duckdb.DuckDBPyConnection, sides: _Sides) -> None:
-    # One pass over the 380 GB of works. Only the side outputs are held in memory, see the numbers in assemble.smk.
+    # One pass over the 380 GB of works, only the side outputs are held in memory.
     # The staging column `language` is OpenAIRE's own label.
     con.execute(
         f"""
@@ -386,16 +354,12 @@ def _new_database(out: Path, mem_mb: int, threads: int, tmp_dir: Optional[Union[
         _discard(tmp, tmp_wal, spill)
 
 
-def _check_arguments(
-    entity: str, staging_db: Path, skip: Iterable[str], allow_stale: Iterable[str], allow_unfinished: Iterable[str]
-) -> None:
+def _check_arguments(entity: str, staging_db: Path, skip: Iterable[str], allow_stale: Iterable[str]) -> None:
     if entity not in FILE_ENRICHMENTS:
         raise AssembleError(f"entity must be project or work, not {entity!r}")
     unknown = {*skip, *allow_stale} - set(SKIPPABLE)
     if unknown:
         raise AssembleError(f"unknown --skip / --allow-stale name(s) {sorted(unknown)}; known: {SKIPPABLE}")
-    if allow_unfinished and (entity != "work" or set(allow_unfinished) - set(CAN_BE_UNFINISHED)):
-        raise AssembleError(f"--allow-unfinished {sorted(allow_unfinished)} for {entity}s: only possible for {CAN_BE_UNFINISHED} of works")
     if not staging_db.exists():
         raise AssembleError(f"staging duckdb not found: {staging_db}")
 
@@ -444,13 +408,12 @@ def assemble(
     oa_topics_db: Optional[Union[str, Path]] = None,
     tmp_dir: Optional[Union[str, Path]] = None,
     allow_stale: Iterable[str] = (),
-    allow_unfinished: Iterable[str] = (),
 ) -> Stats:
     """Builds the gold duckdb for `entity` ('project' or 'work') at `out`. Returns the logged stats."""
     start = time.time()
     staging_db, out, skip = Path(staging_db), Path(out), set(skip)
-    _check_arguments(entity, staging_db, skip, allow_stale, allow_unfinished)
-    check_complete(enrichment_dir, entity, skip, allow_unfinished)
+    _check_arguments(entity, staging_db, skip, allow_stale)
+    check_complete(enrichment_dir, entity, skip)
     if entity == "project":
         oa_topics_db = _find_oa_topics_db(oa_topics_db)
 
@@ -462,7 +425,6 @@ def assemble(
     with _new_database(out, mem_mb, threads, tmp_dir) as con:
         con.execute(f"ATTACH {sql_str(staging_db)} AS stg (READ_ONLY)")
         check_current(con, enrichment_dir, entity, skip, allow_stale)
-        log_unfinished(enrichment_dir, entity, set(allow_unfinished) - skip)
         if entity == "project":
             stats = build_projects_file(con, sides, oa_topics_db, created_at)
         else:
@@ -475,13 +437,12 @@ def assemble(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Assemble the core_v4 gold duckdb (projects or works) from staging + side outputs.")
     parser.add_argument("--entity", choices=["project", "work"], required=True)
-    parser.add_argument("--variant", choices=["full", "limit"], default="full", help="config block: core_v4 or core_v4_limit")
+    parser.add_argument("--limit", action="store_true", help="use the core_v4_limit paths (dev sample)")
     parser.add_argument("--staging-db", default=None, help="staging duckdb, read-only (default: config path_duck_staging)")
     parser.add_argument("--enrichment-dir", default=None, help="side-output root (default: config path_enrichment_dir)")
     parser.add_argument("--out", default=None, help="gold duckdb to write (default: config path_duck_projects / path_duck_works)")
     parser.add_argument("--allow-stale", default="", help="comma-separated side outputs to use even though they were computed against a different staging (e.g. nllb: reuse cached translations)")
     parser.add_argument("--skip", default="", help=f"comma-separated side outputs to leave out (defaults stay): {', '.join(SKIPPABLE)}")
-    parser.add_argument("--allow-unfinished", default="", help=f"comma-separated side outputs of works to use although some shards are missing: {', '.join(CAN_BE_UNFINISHED)}")
     parser.add_argument("--oa-topics-db", default=None, help="oa_topics_raw duckdb (default: config oa_topics path_duck)")
     parser.add_argument("--tmp-dir", default=None, help="DuckDB spill directory (default: <out>.spill, removed at the end)")
     add_resource_args(parser, default_threads=psutil.cpu_count(logical=False) or 1)
@@ -489,19 +450,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def resolve_paths(args: argparse.Namespace) -> tuple:
-    """(staging_db, enrichment_dir, out) from the flags, falling back to the variant's config block."""
+    """(staging_db, enrichment_dir, out) from the flags, falling back to the config."""
     staging_db, enrichment_dir, out = args.staging_db, args.enrichment_dir, args.out
     if not (staging_db and enrichment_dir and out):
         r = resolve(
             argparse.Namespace(
-                db=args.staging_db, variant=args.variant, enrichment_dir=args.enrichment_dir, shard="0/1",
+                db=args.staging_db, variant="limit" if args.limit else "full", enrichment_dir=args.enrichment_dir, shard="0/1",
                 limit=None, test=None, entity=args.entity,
             )
         )
         staging_db, enrichment_dir = r.db, r.enrichment_dir
         if not out:
-            block = "core_v4_limit" if args.variant == "limit" else "core_v4"
-            key = f"path_duck_{args.entity}s" + ("_limit" if args.variant == "limit" else "")
+            suffix = "_limit" if args.limit else ""
+            block, key = f"core_v4{suffix}", f"path_duck_{args.entity}s{suffix}"
             out = get_pipeline_paths()[block].get(key)
             if not out:
                 raise AssembleError(f"no --out given and config/pipelines.yaml {block} has no {key}")
@@ -523,7 +484,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             mem_mb=args.mem_mb, threads=args.threads,
             oa_topics_db=args.oa_topics_db, tmp_dir=args.tmp_dir,
             allow_stale=_split_names(args.allow_stale),
-            allow_unfinished=_split_names(args.allow_unfinished),
         )
     except AssembleError as e:
         raise SystemExit(f"assemble: {e}") from None

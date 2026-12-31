@@ -1,4 +1,3 @@
-import shutil
 from pathlib import Path
 
 import duckdb
@@ -9,7 +8,7 @@ from pipelines.core_v4 import assemble as asm
 from pipelines.core_v4.assemble import AssembleError, assemble
 from tests.pipelines.core_v4.staging_fixture import make_staging_fixture, project_id, work_id
 from pipelines.core_v4.enrichment.fingerprint import staging_stamp
-from pipelines.core_v4.enrichment.side_outputs import SCHEMAS, Shard, SideOutput
+from pipelines.core_v4.enrichment.side_outputs import SCHEMAS, SideOutput
 
 MEM = 4000  # small dev budget: memory_limit = max(mem - headroom, mem / 2)
 
@@ -26,10 +25,10 @@ def stamp_of(staging_path, entity):
         con.close()
 
 
-def side(root, name, entity, rows, complete=True, stamp="staging", shard=Shard()):
+def side(root, name, entity, rows, complete=True, stamp="staging"):
     """Writes a fake side output: rows are dicts of the schema's columns. Its `_SUCCESS` carries the fingerprint of the
     staging next to the side-output root (tmp_path/staging.duckdb), like a real enrichment run; stamp=None: legacy marker."""
-    out = SideOutput(root, name, entity, shard)
+    out = SideOutput(root, name, entity)
     out.begin()
     if rows:
         cols = {f.name: pa.array([r.get(f.name) for r in rows], f.type) for f in SCHEMAS[name]}
@@ -355,80 +354,6 @@ def test_skip_every_enrichment_of_works(tmp_path, staging, enrich, oa_topics):
     assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
 
 
-# ---- --allow-unfinished --------------------------------------------------------------------
-OTHER_STAGING = {"n": 1, "sum": "1", "xor": "1"}
-
-
-@pytest.fixture
-def unfinished(enrich, tmp_path):
-    """dch of works with 3 files: shard 0 is finished, shard 1 was killed after its first part, shard 2 never ran."""
-    shutil.rmtree(enrich / "dch" / "work")
-    for i in range(3):
-        side(enrich, "english_works", "work", [{"id": work_id(i + 1)}], shard=Shard(i, 3))
-    side(enrich, "dch", "work", [{"id": work_id(1), "is_ch": True, "pred": 0.9}], shard=Shard(0, 3))
-    side(enrich, "dch", "work", [{"id": work_id(2), "is_ch": False, "pred": 0.1}], shard=Shard(1, 3), complete=False)
-    return enrich
-
-
-def run_unfinished(staging, enrich, oa_topics, out, **kw):
-    return run("work", staging, enrich, oa_topics, out, allow_unfinished=["dch"], **kw)
-
-
-def test_unfinished_dch_blocks_without_the_option(tmp_path, staging, unfinished, oa_topics):
-    with pytest.raises(AssembleError, match="_SUCCESS.*dch/work"):
-        run("work", staging, unfinished, oa_topics, tmp_path / "works.duckdb")
-
-
-def test_allow_unfinished_uses_the_parts_that_exist(tmp_path, staging, unfinished, oa_topics, caplog):
-    out = tmp_path / "works.duckdb"
-    with caplog.at_level("INFO"):
-        stats = run_unfinished(staging, unfinished, oa_topics, out)
-    assert dict(rows(out, "SELECT openaireId, is_ch FROM work")) == {"w1": True, "w2": False, "w3": None, "w4": None}
-    assert "1 of 3 shards are finished, 1 more have some results" in caplog.text
-    assert stats["work"]["dch"] == 2
-
-
-def test_allow_unfinished_works_when_no_shard_is_finished(tmp_path, staging, unfinished, oa_topics):
-    (unfinished / "dch" / "work" / "_SUCCESS.0-of-3").unlink()
-    out = tmp_path / "works.duckdb"
-    run_unfinished(staging, unfinished, oa_topics, out)
-    assert rows(out, "SELECT count(pred) FROM work") == [(2,)]
-
-
-def test_allow_unfinished_refuses_a_shard_of_another_staging(tmp_path, staging, unfinished, oa_topics):
-    side(unfinished, "dch", "work", [], shard=Shard(2, 3), stamp=OTHER_STAGING)
-    out = tmp_path / "works.duckdb"
-    with pytest.raises(AssembleError, match="different staging.*dch/work.*computed against 1 ids, staging has 4 ids"):
-        run_unfinished(staging, unfinished, oa_topics, out)
-    assert not out.exists()
-
-
-def test_allow_unfinished_refuses_english_works_of_another_staging(tmp_path, staging, unfinished, oa_topics):
-    # The parts of the killed shard have no marker, so this is the only sign that they are stale.
-    side(unfinished, "english_works", "work", [], stamp=OTHER_STAGING)
-    with pytest.raises(AssembleError, match="different staging.*dch/work"):
-        run_unfinished(staging, unfinished, oa_topics, tmp_path / "works.duckdb")
-
-
-def test_allow_unfinished_refuses_when_there_is_nothing(tmp_path, staging, unfinished, oa_topics):
-    shutil.rmtree(unfinished / "dch" / "work")
-    with pytest.raises(AssembleError, match="no results at all"):
-        run_unfinished(staging, unfinished, oa_topics, tmp_path / "works.duckdb")
-
-
-def test_allow_unfinished_changes_nothing_when_dch_is_finished(tmp_path, staging, enrich, oa_topics, caplog):
-    out = tmp_path / "works.duckdb"
-    run_unfinished(staging, enrich, oa_topics, out)
-    assert rows(out, "SELECT count(pred) FROM work") == [(1,)]
-    assert "UNFINISHED" not in caplog.text
-
-
-@pytest.mark.parametrize("entity, name", [("project", "dch"), ("work", "topics"), ("work", "nope")])
-def test_allow_unfinished_is_only_for_dch_of_works(tmp_path, staging, enrich, oa_topics, entity, name):
-    with pytest.raises(AssembleError, match="only possible for"):
-        run(entity, staging, enrich, oa_topics, tmp_path / "x.duckdb", allow_unfinished=[name])
-
-
 # ---- atomic output -------------------------------------------------------------------------
 def test_failure_leaves_no_file_behind(tmp_path, staging, enrich):
     bad_topics = tmp_path / "bad_topics.duckdb"
@@ -464,13 +389,13 @@ def test_rebuild_replaces_the_output_and_never_touches_staging(tmp_path, staging
 
 
 # ---- cli -----------------------------------------------------------------------------------
-def test_cli_with_explicit_paths(tmp_path, staging, unfinished, oa_topics):
+def test_cli_with_explicit_paths(tmp_path, staging, enrich, oa_topics):
     out = tmp_path / "cli_works.duckdb"
     asm.main([
-        "--entity", "work", "--staging-db", str(staging), "--enrichment-dir", str(unfinished), "--out", str(out),
-        "--skip", "nllb, topics", "--allow-unfinished", "dch", "--mem-mb", str(MEM), "--threads", "2",
+        "--entity", "work", "--staging-db", str(staging), "--enrichment-dir", str(enrich), "--out", str(out),
+        "--skip", "nllb, topics", "--mem-mb", str(MEM), "--threads", "2",
     ])
-    assert rows(out, "SELECT count(*), count(pred) FROM work") == [(4, 2)]
+    assert rows(out, "SELECT count(*), count(pred) FROM work") == [(4, 1)]
     assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
 
 

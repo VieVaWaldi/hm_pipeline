@@ -23,9 +23,6 @@ CORE_V4_DEFAULT_SHARDS = {
 CORE_V4_ENGLISH_FILES = 1 if CORE_V4_LIMIT else 60
 CORE_V4_ENGLISH_ENRICHMENTS = ["dch", "topics"]
 
-# Works can be assembled while these are still missing some shards.
-CORE_V4_CAN_BE_UNFINISHED = ["dch"]
-
 
 wildcard_constraints:
     entity="project|work|organization",
@@ -33,15 +30,11 @@ wildcard_constraints:
     n=r"\d+",
 
 
-def _core_v4_names(option, known):
-    names = {name.strip() for name in str(config.get(option) or "").split(",") if name.strip()}
-    if names - set(known):
-        raise WorkflowError(f"--config {option}: unknown enrichment(s) {sorted(names - set(known))}; choose from {known}")
-    return names
-
-
 def _core_v4_off():
-    off = _core_v4_names("skip", CORE_V4_ENRICHMENTS["project"] + CORE_V4_ENRICHMENTS["organization"])
+    known = CORE_V4_ENRICHMENTS["project"] + CORE_V4_ENRICHMENTS["organization"]
+    off = {name.strip() for name in str(config.get("skip") or "").split(",") if name.strip()}
+    if off - set(known):
+        raise WorkflowError(f"--config skip: unknown enrichment(s) {sorted(off - set(known))}; choose from {known}")
     if "topics" in off:
         off.add("theme")  # theme is computed from topics
     if int(config.get("geolocation_max_requests") or 0) <= 0:
@@ -50,7 +43,6 @@ def _core_v4_off():
 
 
 CORE_V4_OFF = _core_v4_off()
-CORE_V4_UNFINISHED = _core_v4_names("unfinished", CORE_V4_CAN_BE_UNFINISHED)
 CORE_V4_ASSEMBLE_SKIP = ",".join(sorted(CORE_V4_OFF))
 CORE_V4_UNTRANSLATED_FLAG = "--allow-untranslated" if "nllb" in CORE_V4_OFF else ""
 

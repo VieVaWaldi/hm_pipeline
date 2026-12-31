@@ -115,17 +115,9 @@ Added as `--config key=value key=value`. The full list is in [common.smk](rules/
 |---|---|
 | `limit=500` | sample of 500 projects, works and organizations, written to separate `_limit` files |
 | `skip=nllb,dch` | leaves out these GPU enrichments |
-| `unfinished=dch` | builds the works file with the dch results that exist so far, and starts no dch jobs for works |
 | `geolocation_max_requests=20000` | turns geolocation on, with this Mapbox budget. It costs money, so it is off by default. |
 
 With `limit` the relations and citations are empty, because the sampled rows are not linked to each other.
-
-With `unfinished=dch`, works that were not classified yet have `is_ch` and `pred` NULL. Snakemake does not notice when more results
-arrive later. To use them, build the file again:
-
-```bash
-... core_v4_assemble_works --config unfinished=dch --forcerun core_v4_assemble_works
-```
 
 ### Run something again
 

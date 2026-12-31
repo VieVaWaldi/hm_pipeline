@@ -45,18 +45,15 @@ rule core_v4:
 
 
 rule core_v4_works_language:
-    # Only the language tags of the works.
     input:
         _core_v4_success("language", "work"),
 
 
 rule core_v4_works_dch:
-    # Only the DCH classification of the works, with the steps it needs.
     input:
         _core_v4_success("dch", "work"),
 
 
 rule core_v4_works_topics:
-    # Only the topics of the works, with the steps they need.
     input:
         _core_v4_success("topics", "work"),

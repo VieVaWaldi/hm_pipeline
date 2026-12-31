@@ -8,7 +8,7 @@ Split across two layers:
 
 Classifies project/work rows in core_v3's duckdb as Cultural Heritage (CH) or not, using
 the fine-tuned BERT model. Adds two columns to the target table:
-- `is_ch  BOOLEAN` — True if P(is DCH) >= 0.5
+- `is_dch BOOLEAN` — True if P(is DCH) >= 0.5 (called `is_ch` in core_v3)
 - `pred   FLOAT`   — P(is DCH), the raw probability (not just 0/1)
 
 ## Key paths

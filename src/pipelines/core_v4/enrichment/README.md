@@ -35,7 +35,7 @@ when the output is complete (holding the staging fingerprint: see below). Paths 
 | english_works | work | id, title, description (first 5,000 characters), subjects, container: English works only, in 60 files, newest first. Shard I of the works dch and topics reads file I. |
 | topics | project, work | id, topic_id, score (works: English ones only) |
 | theme | project, work | id, theme (sparse) |
-| dch | project, work | id, is_ch, pred (works: English ones only) |
+| dch | project, work | id, is_dch, pred (works: English ones only) |
 | minorities | project, work | id, minority_qid VARCHAR[] (sparse) |
 | pillars | project, work | id, pillars UTINYINT (sparse) |
 | geolocation | organization | id, lat, lon, geolocation_source (`mapbox` \| `mapbox_temporary`), confidence (`exact` \| `high` \| `medium` \| `street`) |

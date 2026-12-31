@@ -17,7 +17,7 @@ def staging(tmp_path, monkeypatch):
 def write_dch(enrichment_dir, entity, ids, shard=Shard()):
     out = SideOutput(enrichment_dir, "dch", entity, shard)
     out.begin()
-    out.write(pa.table({"id": pa.array(ids, pa.uint64()), "is_ch": [True] * len(ids), "pred": [0.9] * len(ids)}))
+    out.write(pa.table({"id": pa.array(ids, pa.uint64()), "is_dch": [True] * len(ids), "pred": [0.9] * len(ids)}))
     return out
 
 

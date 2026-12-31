@@ -112,7 +112,7 @@ def test_streaming_batches_resume_and_shard(staging, tmp_path):
 
     done = SideOutput(tmp_path, "dch", "project")
     done.begin()
-    done.write(pa.table({"id": pa.array([project_id(1)], pa.uint64()), "is_ch": [True], "pred": [0.9]}))
+    done.write(pa.table({"id": pa.array([project_id(1)], pa.uint64()), "is_dch": [True], "pred": [0.9]}))
     rest = {i for b in text_batches(staging, "project", ["title"], exclude_ids_sql=done.done_ids_sql(), **kwargs) for i in b.column("id").to_pylist()}
     assert rest == {project_id(2), project_id(3)}
 

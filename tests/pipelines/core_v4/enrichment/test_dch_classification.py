@@ -33,7 +33,7 @@ def env(tmp_path):
 def read(env, entity):
     return dict(
         (i, (c, round(p, 3)))
-        for i, c, p in duckdb.sql(f"SELECT id, is_ch, pred FROM ({SideOutput(env[1], 'dch', entity).read_all_sql()})").fetchall()
+        for i, c, p in duckdb.sql(f"SELECT id, is_dch, pred FROM ({SideOutput(env[1], 'dch', entity).read_all_sql()})").fetchall()
     )
 
 

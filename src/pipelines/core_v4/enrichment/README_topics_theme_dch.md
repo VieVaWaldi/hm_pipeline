@@ -8,7 +8,7 @@ unless `--allow-untranslated`. Works are not translated: topics and dch read the
 |---|---|---|---|
 | topics | `topic_modelling.py` | `topics/<entity>` (id, topic_id, score) | CPU; `--build-model` once, then `--shard I/N` (works: N = number of `english_works` files) |
 | theme | `theme.py` + `themes.yaml` | `theme/<entity>` (id, theme), sparse | pure SQL, recomputed wholesale; needs `topics/<entity>` complete |
-| dch | `dch_classification.py` | `dch/<entity>` (id, is_ch, pred) | GPU node; chunked, resumable per chunk |
+| dch | `dch_classification.py` | `dch/<entity>` (id, is_dch, pred) | GPU node; chunked, resumable per chunk |
 
 ## Topics
 

@@ -1,6 +1,6 @@
 """
 DCH (Digital Cultural Heritage) classification for core_v4:
-    <enrichment_dir>/dch/<entity>/part-<shard>-<n>.parquet     (id, is_ch, pred)
+    <enrichment_dir>/dch/<entity>/part-<shard>-<n>.parquet     (id, is_dch, pred)
 
 Glue around DchClassifier (P(is DCH) per text via BERT on a GPU).
   projects: all, from the staging, with the NLLB translation where there is one. --shard I/N takes the ids with id % N == I.
@@ -27,7 +27,7 @@ from pipelines.core_v4.enrichment.fingerprint import Stamp, staging_stamp
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 from pipelines.core_v4.enrichment.text_sources import open_staging, text_batches
 
-THRESHOLD = 0.5  # P(is DCH) >= threshold -> is_ch
+THRESHOLD = 0.5  # P(is DCH) >= threshold -> is_dch
 # 20 x DchClassifier's DEFAULT_BATCH_SIZE (2048), so its tokeniser/GPU pipelining overlaps within a chunk.
 CHUNK_ROWS = 20 * 2048
 
@@ -80,18 +80,18 @@ def _classify(batches: Iterable[pa.RecordBatch], stamp: Stamp, classifier, out: 
     Returns the number of rows classified in this call."""
     if not dry_run:
         out.begin()
-    total, n_ch, t0 = 0, 0, time.time()
+    total, n_dch, t0 = 0, 0, time.time()
     for batch in batches:
         probs = classifier.enrich(batch.column("full_text").to_pylist())
-        is_ch = [p >= THRESHOLD for p in probs]
-        table = pa.table({"id": batch.column("id").cast(pa.uint64()), "is_ch": pa.array(is_ch, pa.bool_()),
+        is_dch = [p >= THRESHOLD for p in probs]
+        table = pa.table({"id": batch.column("id").cast(pa.uint64()), "is_dch": pa.array(is_dch, pa.bool_()),
                           "pred": pa.array(probs, pa.float32())})
         if not dry_run:
             out.write(table)
         total += batch.num_rows
-        n_ch += sum(is_ch)
+        n_dch += sum(is_dch)
         elapsed = max(time.time() - t0, 1e-9)
-        logging.info(f"[{'TEST ' if dry_run else ''}{out.entity}] {total:,} rows  CH={n_ch:,}  ({total / elapsed:,.0f} seq/s)")
+        logging.info(f"[{'TEST ' if dry_run else ''}{out.entity}] {total:,} rows  DCH={n_dch:,}  ({total / elapsed:,.0f} seq/s)")
     if not dry_run and limit is None:
         out.finish(stamp)  # a --limit run is partial: never mark it complete
     return total

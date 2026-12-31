@@ -136,7 +136,7 @@ def build_project(con: duckdb.DuckDBPyConnection, sides: _Sides) -> None:
         SELECT
             e.* REPLACE (COALESCE(n.title, e.title) AS title, COALESCE(n.summary, e.summary) AS summary),
             n.id IS NOT NULL AS is_translated,
-            d.is_ch,
+            d.is_dch,
             d.pred,
             COALESCE(m.minority_qid, []) AS minority_qid,
             COALESCE(p.pillars, 0)::UTINYINT AS pillars,
@@ -160,7 +160,7 @@ def build_work(con: duckdb.DuckDBPyConnection, sides: _Sides) -> None:
     con.execute(
         f"""
         CREATE TABLE work AS
-        SELECT e.*, l.language AS language_detected, l.confidence AS language_confidence, d.is_ch, d.pred
+        SELECT e.*, l.language AS language_detected, l.confidence AS language_confidence, d.is_dch, d.pred
         FROM stg.work e
         LEFT JOIN {_one_per_id(sides, 'language')} l ON l.id = e.id
         LEFT JOIN {_one_per_id(sides, 'dch')} d ON d.id = e.id
@@ -258,15 +258,15 @@ def _pct(n: int, total: int) -> str:
 
 def log_project_stats(con: duckdb.DuckDBPyConnection) -> Dict[str, int]:
     row = con.execute(
-        "SELECT count(*), count(*) FILTER (WHERE is_translated), count(pred), count(*) FILTER (WHERE is_ch), "
+        "SELECT count(*), count(*) FILTER (WHERE is_translated), count(pred), count(*) FILTER (WHERE is_dch), "
         "count(*) FILTER (WHERE len(minority_qid) > 0), count(*) FILTER (WHERE pillars <> 0), count(theme) "
         "FROM project"
     ).fetchone()
-    stats = dict(zip(["rows", "translated", "dch", "dch_is_ch", "minorities", "pillars", "theme"], row))
+    stats = dict(zip(["rows", "translated", "dch", "is_dch", "minorities", "pillars", "theme"], row))
     n = stats["rows"]
     logging.info(
         f"project: {n:,} rows | translated {_pct(stats['translated'], n)} | dch {_pct(stats['dch'], n)} "
-        f"(is_ch {stats['dch_is_ch']:,}) | minorities {_pct(stats['minorities'], n)} | "
+        f"(is_dch {stats['is_dch']:,}) | minorities {_pct(stats['minorities'], n)} | "
         f"pillars != 0 {_pct(stats['pillars'], n)} | theme {_pct(stats['theme'], n)}"
     )
     return stats
@@ -274,12 +274,12 @@ def log_project_stats(con: duckdb.DuckDBPyConnection) -> Dict[str, int]:
 
 def log_work_stats(con: duckdb.DuckDBPyConnection) -> Dict[str, int]:
     row = con.execute(
-        f"SELECT count(*), count(*) FILTER (WHERE language_detected = '{ENGLISH}'), count(pred), count(*) FILTER (WHERE is_ch) FROM work"
+        f"SELECT count(*), count(*) FILTER (WHERE language_detected = '{ENGLISH}'), count(pred), count(*) FILTER (WHERE is_dch) FROM work"
     ).fetchone()
-    stats = dict(zip(["rows", "english", "dch", "dch_is_ch"], row))
+    stats = dict(zip(["rows", "english", "dch", "is_dch"], row))
     logging.info(
         f"work: {stats['rows']:,} rows | English {_pct(stats['english'], stats['rows'])} | "
-        f"dch {_pct(stats['dch'], stats['english'])} of the English works (is_ch {stats['dch_is_ch']:,})"
+        f"dch {_pct(stats['dch'], stats['english'])} of the English works (is_dch {stats['is_dch']:,})"
     )
     return stats
 

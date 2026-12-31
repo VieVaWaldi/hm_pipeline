@@ -6,8 +6,6 @@ rule core_v4_language:
         CORE_V4_PATHS["staging"],
     output:
         temp(_core_v4_sentinel("language", entity="work")),
-    params:
-        variant=CORE_V4_VARIANT,
     resources:
         slurm_partition=CORE_V4_PARTITION,
         # Memory and runtime are an estimate, no shard has been measured yet.
@@ -17,5 +15,5 @@ rule core_v4_language:
     log:
         _core_v4_log("language", entity="work"),
     shell:
-        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.language --variant {params.variant} "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.language {CORE_V4_LIMIT_FLAG} "
         "--shard {wildcards.shard}/{wildcards.n} --workers {resources.cpus_per_task} &> {log} && touch {output}"

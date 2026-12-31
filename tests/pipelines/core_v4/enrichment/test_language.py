@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import duckdb
+import pyarrow as pa
 import pytest
 
 from pipelines.core_v4.enrichment import language
@@ -67,8 +68,7 @@ def test_uses_the_first_1000_characters_of_title_and_description(staging, tmp_pa
 
 def test_resume_only_processes_missing_works(staging, tmp_path):
     out = SideOutput(tmp_path, "language", "work")
-    run(staging, out, limit=1)
-    assert len(rows(out)) == 1 and not out.is_complete()
+    out.write(pa.table({"id": pa.array([work_id(1)], pa.uint64()), "language": ["deu_Latn"], "confidence": [0.9]}))
     assert run(staging, out).total() == len(WORKS) - 1
     assert sorted(id_ for id_, *_ in rows(out)) == ALL_WORKS and out.is_complete()
 
@@ -83,7 +83,7 @@ def test_two_shards_cover_every_work_once(staging, tmp_path):
 
 def test_dry_run_writes_nothing(staging, tmp_path):
     out = SideOutput(tmp_path, "language", "work")
-    assert run(staging, out, limit=2, write=False).total() == 2
+    assert run(staging, out, test_rows=2).total() == 2
     assert not out.dir.exists()
 
 

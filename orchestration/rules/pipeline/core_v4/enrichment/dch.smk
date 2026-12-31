@@ -30,8 +30,6 @@ rule core_v4_dch_works:
         _core_v4_success("english_works", "work"),
     output:
         temp(_core_v4_sentinel("dch", entity="work")),
-    params:
-        variant=CORE_V4_VARIANT,
     resources:
         slurm_partition="gpu,gpu-test",
         gres="gpu:a100:1",
@@ -42,5 +40,5 @@ rule core_v4_dch_works:
         _core_v4_log("dch", entity="work"),
     shell:
         "HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "
-        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.dch_classification --variant {params.variant} --entity work "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.dch_classification {CORE_V4_LIMIT_FLAG} --entity work "
         "--shard {wildcards.shard}/{wildcards.n} &> {log} && touch {output}"

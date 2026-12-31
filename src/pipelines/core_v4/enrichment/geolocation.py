@@ -109,14 +109,14 @@ def run(
     enricher: GeolocationEnricher,
     out: SideOutput,
     *,
-    limit: Optional[int] = None,
-    write: bool = True,
+    test_rows: Optional[int] = None,
 ) -> None:
     register_country_macro(con)
     # a refresh rewrites the whole side output: orgs already written as temporary must be redone, and
     # rows that are not re-requested (budget) fall back to their cached answer, so nothing is lost
     refresh = enricher.permanent and enricher.refresh_temporary
-    sql = candidates_sql(out.shard, out.done_ids_sql() if write and not refresh else None, limit)
+    write = test_rows is None
+    sql = candidates_sql(out.shard, out.done_ids_sql() if write and not refresh else None, test_rows)
     if write:
         out.begin(reset=refresh)
     written = 0
@@ -142,8 +142,6 @@ def run(
         )
     if not write:
         logging.info(f"dry run (--test): {written:,} rows would be written; nothing was written")
-    elif limit is not None:
-        logging.info("--limit given: not marking the output complete (no _SUCCESS)")
     elif enricher.stats.deferred == 0:
         out.finish(staging_stamp(con, "organization"))
     else:
@@ -179,7 +177,7 @@ def main() -> None:
     register_country_macro(con)
     # --test never sends anything: a budget of 0 answers only from the cache
     enricher = GeolocationEnricher(
-        max_requests=0 if res.dry_run else args.max_requests,
+        max_requests=args.max_requests if res.test_rows is None else 0,
         permanent=args.permanent,
         refresh_temporary=args.refresh_temporary,
         cache_path=Path(res.cache_dir) / "mapbox.duckdb",
@@ -187,7 +185,7 @@ def main() -> None:
     try:
         if args.dry_run:
             done = None if args.refresh_temporary else out.done_ids_sql()
-            est = estimate(con, enricher, candidates_sql(res.shard, done, res.limit))
+            est = estimate(con, enricher, candidates_sql(res.shard, done, res.test_rows))
             print(
                 f"eligible orgs: {est.eligible:,} | distinct addresses: {est.unique:,} | already cached: {est.cached:,} "
                 f"| to request: {est.to_request:,} | estimated cost: ${est.cost_usd:,.2f} "
@@ -196,7 +194,7 @@ def main() -> None:
             )
             return
         logging.info(f"Mapbox budget: {enricher.max_requests:,} requests")
-        run(con, enricher, out, limit=res.limit, write=not res.dry_run)
+        run(con, enricher, out, test_rows=res.test_rows)
     finally:
         enricher.close()
         con.close()

@@ -11,7 +11,7 @@ DDL of the source tables (types and constraints stay identical). The inputs are 
 written to `<out>.tmp`, verified there, and renamed at the end, so a failure never leaves a half-built file.
 
 Usage (sbatch, it copies ~130 GB):
-    uv run python -m pipelines.core_v4.merge_single [--variant limit]
+    uv run python -m pipelines.core_v4.merge_single [--limit]
 """
 
 import argparse
@@ -115,7 +115,7 @@ def verify(con: duckdb.DuckDBPyConnection) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--variant", choices=["full", "limit"], default="full")
+    parser.add_argument("--limit", action="store_true", help="use the core_v4_limit paths (dev sample)")
     parser.add_argument("--works-base", default=None)
     parser.add_argument("--projects", default=None)
     parser.add_argument("--minorities", default=DEFAULT_MINORITIES_DB)
@@ -123,8 +123,8 @@ def main() -> None:
     parser.add_argument("--mem-mb", type=int, default=100_000)
     parser.add_argument("--threads", type=int, default=16)
     args = parser.parse_args()
-    setup_logging("core_v4", "merge_single" + ("_limit" if args.variant == "limit" else ""))
-    limit = args.variant == "limit"
+    setup_logging("core_v4", "merge_single" + ("_limit" if args.limit else ""))
+    limit = args.limit
     cfg = get_pipeline_paths()["core_v4_limit" if limit else "core_v4"]
     suffix = "_limit" if limit else ""  # the limit config block suffixes its keys
     core_dir = Path(cfg[f"path_duck_projects{suffix}"]).parent

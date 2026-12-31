@@ -111,8 +111,8 @@ def enrich(tmp_path):
     ])
     side(root, "topics", "work", [{"id": w1, "topic_id": 10001, "score": 0.7}])
     side(root, "theme", "project", [{"id": p1, "theme": "Digital"}])
-    side(root, "dch", "project", [{"id": p1, "is_ch": True, "pred": 0.95}, {"id": p2, "is_ch": False, "pred": 0.1}])
-    side(root, "dch", "work", [{"id": w2, "is_ch": True, "pred": 0.8}])
+    side(root, "dch", "project", [{"id": p1, "is_dch": True, "pred": 0.95}, {"id": p2, "is_dch": False, "pred": 0.1}])
+    side(root, "dch", "work", [{"id": w2, "is_dch": True, "pred": 0.8}])
     side(root, "minorities", "project", [{"id": p2, "minority_qid": ["Q1", "Q2"]}])
     side(root, "pillars", "project", [{"id": p1, "pillars": 0b10101}])
     side(root, "geolocation", "organization", [
@@ -150,7 +150,7 @@ def test_project_file_contents(tmp_path, staging, enrich, oa_topics):
 
     got = {
         r[0]: r[1:]
-        for r in rows(out, "SELECT openaireId, title, summary, is_translated, is_ch, pred, minority_qid, pillars, theme FROM project")
+        for r in rows(out, "SELECT openaireId, title, summary, is_translated, is_dch, pred, minority_qid, pillars, theme FROM project")
     }
     assert got["p1"] == ("Digital Heritage Platform", "A project about digital archives.", True, True, pytest.approx(0.95), [], 0b10101, "Digital")
     # p2: nothing translated, keeps the original text; dch + minorities but no pillars/theme
@@ -162,7 +162,7 @@ def test_project_file_contents(tmp_path, staging, enrich, oa_topics):
     # untouched staging columns keep their position and values
     cols = [r[0] for r in rows(out, "SELECT column_name FROM information_schema.columns WHERE table_name = 'project' ORDER BY ordinal_position")]
     assert cols[:8] == ["id", "openaireId", "title", "summary", "acronym", "keywords", "subjects", "doi"]
-    assert cols[8:] == ["is_translated", "is_ch", "pred", "minority_qid", "pillars", "theme"]
+    assert cols[8:] == ["is_translated", "is_dch", "pred", "minority_qid", "pillars", "theme"]
     types = dict(rows(out, "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'project'"))
     assert types["pillars"] == "UTINYINT" and types["pred"] == "FLOAT" and types["minority_qid"] == "VARCHAR[]"
     assert rows(out, "SELECT acronym FROM project WHERE openaireId = 'p1'") == [("DKP",)]
@@ -240,22 +240,22 @@ def test_work_columns(tmp_path, staging, enrich, oa_topics):
     stats = run("work", staging, enrich, oa_topics, out)
     q = "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'work' ORDER BY ordinal_position"
     assert rows(out, q) == rows(staging, q) + [
-        ("language_detected", "VARCHAR"), ("language_confidence", "FLOAT"), ("is_ch", "BOOLEAN"), ("pred", "FLOAT")
+        ("language_detected", "VARCHAR"), ("language_confidence", "FLOAT"), ("is_dch", "BOOLEAN"), ("pred", "FLOAT")
     ]
-    got = {r[0]: r[1:] for r in rows(out, "SELECT openaireId, language_detected, language_confidence, is_ch, pred FROM work")}
+    got = {r[0]: r[1:] for r in rows(out, "SELECT openaireId, language_detected, language_confidence, is_dch, pred FROM work")}
     assert got == {
         "w1": ("eng_Latn", pytest.approx(0.9), None, None),  # English, but not classified
         "w2": ("eng_Latn", pytest.approx(0.8), True, pytest.approx(0.8)),
         "w3": ("deu_Latn", pytest.approx(0.7), None, None),
         "w4": (None, 0.0, None, None),
     }
-    assert stats["work"] == {"rows": 4, "english": 2, "dch": 1, "dch_is_ch": 1}
+    assert stats["work"] == {"rows": 4, "english": 2, "dch": 1, "is_dch": 1}
 
 
 def test_staging_columns_of_works_are_unchanged(tmp_path, staging, enrich, oa_topics):
     out = tmp_path / "works.duckdb"
     run("work", staging, enrich, oa_topics, out)
-    added = "language_detected, language_confidence, is_ch, pred"
+    added = "language_detected, language_confidence, is_dch, pred"
     assert rows(out, f"SELECT * EXCLUDE ({added}) FROM work ORDER BY id") == rows(staging, "SELECT * FROM work ORDER BY id")
 
 
@@ -274,7 +274,7 @@ def test_relations_of_works_without_a_project_are_kept(tmp_path, staging, enrich
 
 def test_duplicate_side_output_rows_do_not_multiply_rows(tmp_path, staging, enrich, oa_topics):
     # a rerun that left a second part with the same keys (begin() only resets the marker, not the parts)
-    side(enrich, "dch", "project", [{"id": project_id(1), "is_ch": True, "pred": 0.95}])
+    side(enrich, "dch", "project", [{"id": project_id(1), "is_dch": True, "pred": 0.95}])
     side(enrich, "topics", "project", [{"id": project_id(1), "topic_id": 10001, "score": 0.9}] * 2)
     dst = tmp_path / "projects.duckdb"
     run("project", staging, enrich, oa_topics, dst)
@@ -285,7 +285,7 @@ def test_duplicate_side_output_rows_do_not_multiply_rows(tmp_path, staging, enri
 
 def test_duplicate_side_output_rows_do_not_multiply_works(tmp_path, staging, enrich, oa_topics):
     side(enrich, "language", "work", [{"id": work_id(1), "language": "eng_Latn", "confidence": 0.9}])
-    side(enrich, "dch", "work", [{"id": work_id(2), "is_ch": True, "pred": 0.8}])
+    side(enrich, "dch", "work", [{"id": work_id(2), "is_dch": True, "pred": 0.8}])
     side(enrich, "topics", "work", [{"id": work_id(1), "topic_id": 10001, "score": 0.7}])
     out = tmp_path / "works.duckdb"
     run("work", staging, enrich, oa_topics, out)
@@ -321,7 +321,7 @@ def test_skip_keeps_schema_with_defaults_even_without_any_side_output(tmp_path, 
     for t in ("project", "organization", "relation_topic", "topic"):
         assert rows(out, q % t) == rows(full, q % t)
     assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
-    assert rows(out, "SELECT count(*) FROM project WHERE is_translated OR is_ch IS NOT NULL OR pred IS NOT NULL OR len(minority_qid) > 0 OR pillars <> 0 OR theme IS NOT NULL") == [(0,)]
+    assert rows(out, "SELECT count(*) FROM project WHERE is_translated OR is_dch IS NOT NULL OR pred IS NOT NULL OR len(minority_qid) > 0 OR pillars <> 0 OR theme IS NOT NULL") == [(0,)]
     orig = {r[0]: r[1:] for r in rows(staging, "SELECT openaireId, title, summary FROM project")}
     assert {r[0]: r[1:] for r in rows(out, "SELECT openaireId, title, summary FROM project")} == orig
     # region stays NULL, staging geolocation untouched, no overlay
@@ -335,7 +335,7 @@ def test_skip_ignores_existing_parts_and_only_blocks_missing_ones(tmp_path, stag
     # nllb parts exist on disk but were skipped: not applied
     assert rows(out, "SELECT count(*) FROM project WHERE is_translated") == [(0,)]
     assert rows(out, "SELECT title FROM project WHERE openaireId = 'p1'") == [("Digitale Kulturerbe Plattform",)]
-    assert rows(out, "SELECT count(*) FROM project WHERE is_ch IS NOT NULL") == [(2,)]  # other outputs still applied
+    assert rows(out, "SELECT count(*) FROM project WHERE is_dch IS NOT NULL") == [(2,)]  # other outputs still applied
 
 
 def test_unknown_skip_name(tmp_path, staging, enrich, oa_topics):
@@ -350,7 +350,7 @@ def test_skip_every_enrichment_of_works(tmp_path, staging, enrich, oa_topics):
     run("work", staging, tmp_path / "empty_enrich", oa_topics, out, skip=["language", "topics", "dch"])
     for table in ("work", "relation", "citation", "relation_topic"):
         assert rows(out, f"DESCRIBE {table}") == rows(full, f"DESCRIBE {table}")
-    assert rows(out, "SELECT count(*), count(language_detected), count(language_confidence), count(is_ch), count(pred) FROM work") == [(4, 0, 0, 0, 0)]
+    assert rows(out, "SELECT count(*), count(language_detected), count(language_confidence), count(is_dch), count(pred) FROM work") == [(4, 0, 0, 0, 0)]
     assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
 
 
@@ -389,28 +389,38 @@ def test_rebuild_replaces_the_output_and_never_touches_staging(tmp_path, staging
 
 
 # ---- cli -----------------------------------------------------------------------------------
-def test_cli_with_explicit_paths(tmp_path, staging, enrich, oa_topics):
-    out = tmp_path / "cli_works.duckdb"
-    asm.main([
-        "--entity", "work", "--staging-db", str(staging), "--enrichment-dir", str(enrich), "--out", str(out),
-        "--skip", "nllb, topics", "--mem-mb", str(MEM), "--threads", "2",
-    ])
-    assert rows(out, "SELECT count(*), count(pred) FROM work") == [(4, 1)]
-    assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
+@pytest.fixture
+def config(tmp_path, staging, enrich, monkeypatch):
+    """Points the config at the fake files. The full run has no enrichments, only the limit run does."""
+    def config_paths(limit):
+        return {
+            "path_duck_staging": str(staging),
+            "path_enrichment_dir": str(enrich if limit else tmp_path / "none"),
+            "path_duck_projects": str(tmp_path / "projects.duckdb"),
+            "path_duck_works": str(tmp_path / "works.duckdb"),
+        }
+
+    monkeypatch.setattr(asm, "config_paths", config_paths)
 
 
-def test_cli_missing_success_exits_with_message(tmp_path, staging, oa_topics):
+def test_cli_writes_to_the_config_path_or_to_out(tmp_path, config):
+    args = ["--entity", "work", "--limit", "--skip", "nllb, topics", "--mem-mb", str(MEM), "--threads", "2"]
+    asm.main(args)
+    asm.main([*args, "--out", str(tmp_path / "other.duckdb")])
+    for out in (tmp_path / "works.duckdb", tmp_path / "other.duckdb"):
+        assert rows(out, "SELECT count(*), count(pred) FROM work") == [(4, 1)]
+        assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
+
+
+def test_cli_missing_success_exits_with_message(tmp_path, config):
     with pytest.raises(SystemExit, match="_SUCCESS"):
-        asm.main([
-            "--entity", "project", "--staging-db", str(staging), "--enrichment-dir", str(tmp_path / "none"),
-            "--out", str(tmp_path / "o.duckdb"), "--oa-topics-db", str(oa_topics), "--mem-mb", str(MEM),
-        ])
-    assert not (tmp_path / "o.duckdb").exists()
+        asm.main(["--entity", "project", "--mem-mb", str(MEM)])
+    assert not (tmp_path / "projects.duckdb").exists()
 
 
 # ---- staging fingerprint -------------------------------------------------------------------
 def rebuild_staging(staging):
-    """A staging rebuild that dropped a project and a work (like a different --limit)."""
+    """A staging rebuild that dropped a project and a work (like another sample size)."""
     con = duckdb.connect(str(staging))
     con.execute("DELETE FROM project WHERE openaireId = 'p3'")
     con.execute("DELETE FROM work WHERE openaireId = 'w4'")
@@ -423,37 +433,11 @@ def test_stale_side_outputs_block_assembly_with_a_clear_message(tmp_path, stagin
     with pytest.raises(AssembleError, match=r"different staging.*dch/project.*computed against 4 ids, staging has 3 ids"):
         run("project", staging, enrich, oa_topics, out)
     assert not out.exists()
-    with pytest.raises(AssembleError, match="--allow-stale"):
+    with pytest.raises(AssembleError, match=r"language/work.*Rerun those enrichments"):
         run("work", staging, enrich, oa_topics, tmp_path / "works.duckdb")
 
 
-def test_allow_stale_lets_named_outputs_through(tmp_path, staging, enrich, oa_topics, caplog):
-    rebuild_staging(staging)
-    out = tmp_path / "projects.duckdb"
-    every = sorted(asm.SKIPPABLE)
-    with pytest.raises(AssembleError, match="different staging"):
-        run("project", staging, enrich, oa_topics, out, allow_stale=[n for n in every if n != "dch"])  # one is still stale
-    with caplog.at_level("WARNING"):
-        run("project", staging, enrich, oa_topics, out, allow_stale=every)
-    assert "STALE side output used" in caplog.text
-    # orphan rows (side outputs of the vanished p3 / of project 99) are dropped by the join, the rest is applied
-    assert rows(out, "SELECT count(*) FROM project") == [(3,)]
-    assert rows(out, "SELECT title FROM project WHERE openaireId = 'p1'") == [("Digital Heritage Platform",)]
-    with pytest.raises(AssembleError, match="unknown --skip / --allow-stale"):
-        run("project", staging, enrich, oa_topics, out, allow_stale=["nope"])
-
-
-def test_allow_stale_nllb_applies_cached_translations_only_to_ids_that_still_exist(tmp_path, staging, enrich, oa_topics):
-    rebuild_staging(staging)  # p3 had a cached translation ("Title only"); it is gone from staging
-    out = tmp_path / "projects.duckdb"
-    others = [n for n in asm.SKIPPABLE if n != "nllb"]
-    run("project", staging, enrich, oa_topics, out, skip=others, allow_stale=["nllb"])
-    assert dict(rows(out, "SELECT openaireId, is_translated FROM project")) == {"p1": True, "p2": False, "p4": False}
-    assert rows(out, "SELECT title FROM project WHERE openaireId = 'p1'") == [("Digital Heritage Platform",)]
-
-
 def test_legacy_success_without_fingerprint_is_stale(tmp_path, staging, enrich, oa_topics):
-    side(enrich, "dch", "project", [{"id": project_id(1), "is_ch": True, "pred": 0.9}], stamp=None)  # an older run: empty _SUCCESS
+    side(enrich, "dch", "project", [{"id": project_id(1), "is_dch": True, "pred": 0.9}], stamp=None)  # an older run: empty _SUCCESS
     with pytest.raises(AssembleError, match=r"dch/project: computed against no fingerprint recorded"):
         run("project", staging, enrich, oa_topics, tmp_path / "p.duckdb")
-    run("project", staging, enrich, oa_topics, tmp_path / "p.duckdb", allow_stale=["dch"])

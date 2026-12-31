@@ -33,7 +33,7 @@ def env(tmp_path):
 def read(env, entity):
     return dict(
         (i, (c, round(p, 3)))
-        for i, c, p in duckdb.sql(f"SELECT id, is_ch, pred FROM ({SideOutput(env[1], 'dch', entity).read_all_sql()})").fetchall()
+        for i, c, p in duckdb.sql(f"SELECT id, is_dch, pred FROM ({SideOutput(env[1], 'dch', entity).read_all_sql()})").fetchall()
     )
 
 
@@ -66,11 +66,9 @@ def test_crash_then_resume_equals_uninterrupted(env):
     assert read(env, "project") == resumed
 
 
-def test_dry_run_and_limit(env):
-    run(env, limit=2, dry_run=True)
+def test_dry_run_writes_nothing(env):
+    assert run(env, test_rows=2) == 2
     assert not (env[1] / "dch").exists()
-    assert run(env, limit=1) == 1
-    assert not SideOutput(env[1], "dch", "project").is_complete()  # partial
 
 
 def test_shards(env):

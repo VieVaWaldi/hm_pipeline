@@ -123,8 +123,7 @@ def run_projects(
     score: Callable,
     *,
     shard: Shard = Shard(),
-    limit: Optional[int] = None,
-    dry_run: bool = False,
+    test_rows: Optional[int] = None,
     allow_untranslated: bool = False,
     batch_rows: int = BATCH_ROWS,
 ) -> int:
@@ -132,9 +131,9 @@ def run_projects(
     out = SideOutput(enrichment_dir, "topics", "project", shard=shard)
     batches = text_batches(
         con, "project", TOPIC_FIELDS["project"], batch_size=batch_rows, enrichment_dir=enrichment_dir,
-        allow_untranslated=allow_untranslated, shard=shard, exclude_ids_sql=None if dry_run else out.done_ids_sql(), limit=limit,
+        allow_untranslated=allow_untranslated, shard=shard, exclude_ids_sql=out.done_ids_sql() if test_rows is None else None, limit=test_rows,
     )
-    return _classify(batches, staging_stamp(con, "project"), score, out, limit=limit, dry_run=dry_run)
+    return _classify(batches, staging_stamp(con, "project"), score, out, dry_run=test_rows is not None)
 
 
 def run_works(
@@ -142,19 +141,18 @@ def run_works(
     score: Callable,
     *,
     shard: Shard = Shard(),
-    limit: Optional[int] = None,
-    dry_run: bool = False,
+    test_rows: Optional[int] = None,
     batch_rows: int = BATCH_ROWS,
 ) -> int:
     """Classifies one file of English works. Never opens the staging."""
     out = SideOutput(enrichment_dir, "topics", "work", shard=shard)
     batches, stamp = english_batches(
-        enrichment_dir, out, TOPIC_FIELDS["work"], batch_size=batch_rows, limit=limit, dry_run=dry_run
+        enrichment_dir, out, TOPIC_FIELDS["work"], batch_size=batch_rows, test_rows=test_rows
     )
-    return _classify(batches, stamp, score, out, limit=limit, dry_run=dry_run)
+    return _classify(batches, stamp, score, out, dry_run=test_rows is not None)
 
 
-def _classify(batches: Iterable[pa.RecordBatch], stamp: Stamp, score: Callable, out: SideOutput, *, limit: Optional[int], dry_run: bool) -> int:
+def _classify(batches: Iterable[pa.RecordBatch], stamp: Stamp, score: Callable, out: SideOutput, *, dry_run: bool) -> int:
     """Writes one part per batch. Returns the number of rows classified in this call."""
     if not dry_run:
         out.begin()
@@ -172,8 +170,8 @@ def _classify(batches: Iterable[pa.RecordBatch], stamp: Stamp, score: Callable, 
             out.write(table)
         total += len(ids)
         logging.info(f"[{out.entity}] {total:,} docs, {total / max(time.time() - t0, 1e-9):,.0f} docs/s")
-    if not dry_run and limit is None:
-        out.finish(stamp)  # a --limit run is partial: never mark it complete
+    if not dry_run:
+        out.finish(stamp)
     return total
 
 
@@ -196,7 +194,7 @@ def main() -> None:
     if not path.exists():
         raise SystemExit(f"No TF-IDF model at {path}: run once with --build-model first (so all shards share one model).")
     score, executor = make_scorer(path, args.workers or args.threads)
-    options = dict(shard=r.shard, limit=r.limit, dry_run=r.dry_run)
+    options = dict(shard=r.shard, test_rows=r.test_rows)
     try:
         if "project" in r.entities:
             with open_staging(r.db) as con:

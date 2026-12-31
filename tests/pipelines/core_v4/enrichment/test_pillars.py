@@ -61,7 +61,7 @@ def test_rerun_replaces_shard_output_and_dry_run_writes_nothing(staging, tmp_pat
     for _ in range(2):
         run_entity(staging, "project", str(tmp_path), Shard(), allow_untranslated=True)
     assert len(SideOutput(tmp_path, "pillars", "project").parts()) == 1  # not duplicated
-    run_entity(staging, "work", str(tmp_path), Shard(), allow_untranslated=True, dry_run=True)
+    run_entity(staging, "work", str(tmp_path), Shard(), allow_untranslated=True, test_rows=10)
     assert not (tmp_path / "pillars" / "work").exists()
 
 

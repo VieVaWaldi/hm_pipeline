@@ -21,14 +21,13 @@ import duckdb
 import psutil
 
 from common.config.dumps import get_dumps_paths
-from common.config.pipelines import get_pipeline_paths
 from common.database.duck.resources import DUCKDB_MEM_HEADROOM_MB, add_resource_args
 from common.database.duck.utils import fetch_value, sql_str
 from common.log.logger import setup_logging
 from enrichment.nllb_translator.language_id import ENGLISH
 from enrichment.topic_modelling.schema import CREATE_TOPIC_SQL
 from pipelines.core_v4.enrichment import fingerprint
-from pipelines.core_v4.enrichment.cli import resolve
+from pipelines.core_v4.enrichment.cli import config_paths
 from pipelines.core_v4.enrichment.side_outputs import SideOutput
 
 FILE_ENRICHMENTS = {
@@ -74,42 +73,26 @@ def check_complete(enrichment_dir, entity: str, skip: Iterable[str] = ()) -> Non
         )
 
 
-def check_current(
-    con: duckdb.DuckDBPyConnection,
-    enrichment_dir,
-    entity: str,
-    skip: Iterable[str] = (),
-    allow_stale: Iterable[str] = (),
-    catalog: str = "stg",
-) -> List[str]:
+def check_current(con: duckdb.DuckDBPyConnection, enrichment_dir, entity: str, skip: Iterable[str] = ()) -> None:
     """Raises AssembleError for every needed side output whose `_SUCCESS` fingerprint is not the current staging's
-    (a stale output, e.g. computed before a staging rebuild), except those named in `allow_stale`. Returns the
-    names that were let through although stale. Call after check_complete."""
-    allow_stale = set(allow_stale)
+    (a stale output, e.g. computed before a staging rebuild). Call after check_complete."""
     expected: Dict[str, dict] = {}
-    stale, allowed = [], []
-    for name, n, out_entity in _needed_outputs(entity, skip):
+    stale = []
+    for _, n, out_entity in _needed_outputs(entity, skip):
         out = SideOutput(enrichment_dir, n, out_entity)
         done = out.stamp()
         if out_entity not in expected:
-            expected[out_entity] = fingerprint.staging_stamp(con, out_entity, catalog=catalog)
-        if fingerprint.same(done, expected[out_entity]):
-            continue
-        detail = f"{out.dir}: computed against {fingerprint.describe(done)}, staging has {fingerprint.describe(expected[out_entity])}"
-        if name in allow_stale:
-            allowed.append(name)
-            logging.warning(f"STALE side output used because of --allow-stale {name}: {detail}")
-        else:
-            stale.append(detail)
+            expected[out_entity] = fingerprint.staging_stamp(con, out_entity, catalog="stg")
+        if not fingerprint.same(done, expected[out_entity]):
+            stale.append(
+                f"{out.dir}: computed against {fingerprint.describe(done)}, staging has {fingerprint.describe(expected[out_entity])}"
+            )
     if stale:
         raise AssembleError(
             "side outputs computed against a different staging (the staging was rebuilt after they ran): "
             + "; ".join(stale)
-            + ". Rerun those enrichments, or pass --allow-stale <name> to use them anyway (rows are matched by id: ids that are no "
-            "longer in staging are ignored, new ids get no result; for nllb that reuses the cached translations, "
-            "which are wrong for a row whose text changed under the same id)."
+            + ". Rerun those enrichments."
         )
-    return sorted(set(allowed))
 
 
 class _Sides:
@@ -136,7 +119,7 @@ def build_project(con: duckdb.DuckDBPyConnection, sides: _Sides) -> None:
         SELECT
             e.* REPLACE (COALESCE(n.title, e.title) AS title, COALESCE(n.summary, e.summary) AS summary),
             n.id IS NOT NULL AS is_translated,
-            d.is_ch,
+            d.is_dch,
             d.pred,
             COALESCE(m.minority_qid, []) AS minority_qid,
             COALESCE(p.pillars, 0)::UTINYINT AS pillars,
@@ -160,7 +143,7 @@ def build_work(con: duckdb.DuckDBPyConnection, sides: _Sides) -> None:
     con.execute(
         f"""
         CREATE TABLE work AS
-        SELECT e.*, l.language AS language_detected, l.confidence AS language_confidence, d.is_ch, d.pred
+        SELECT e.*, l.language AS language_detected, l.confidence AS language_confidence, d.is_dch, d.pred
         FROM stg.work e
         LEFT JOIN {_one_per_id(sides, 'language')} l ON l.id = e.id
         LEFT JOIN {_one_per_id(sides, 'dch')} d ON d.id = e.id
@@ -242,7 +225,7 @@ CREATE_RELATION_TOPIC_SQL = """
 
 
 def build_relation_topic(con: duckdb.DuckDBPyConnection, entity: str, sides: _Sides, created_at: str) -> None:
-    """One row per (id, topic_id) of this entity; ids that are not in staging (stale side output) are dropped."""
+    """One row per (id, topic_id) of this entity; ids that are not in staging (left from an older one) are dropped."""
     con.execute(CREATE_RELATION_TOPIC_SQL)
     con.execute(
         f"INSERT INTO relation_topic SELECT '{entity}', t.id, t.topic_id, t.score::FLOAT, TIMESTAMP '{created_at}' "
@@ -258,15 +241,15 @@ def _pct(n: int, total: int) -> str:
 
 def log_project_stats(con: duckdb.DuckDBPyConnection) -> Dict[str, int]:
     row = con.execute(
-        "SELECT count(*), count(*) FILTER (WHERE is_translated), count(pred), count(*) FILTER (WHERE is_ch), "
+        "SELECT count(*), count(*) FILTER (WHERE is_translated), count(pred), count(*) FILTER (WHERE is_dch), "
         "count(*) FILTER (WHERE len(minority_qid) > 0), count(*) FILTER (WHERE pillars <> 0), count(theme) "
         "FROM project"
     ).fetchone()
-    stats = dict(zip(["rows", "translated", "dch", "dch_is_ch", "minorities", "pillars", "theme"], row))
+    stats = dict(zip(["rows", "translated", "dch", "is_dch", "minorities", "pillars", "theme"], row))
     n = stats["rows"]
     logging.info(
         f"project: {n:,} rows | translated {_pct(stats['translated'], n)} | dch {_pct(stats['dch'], n)} "
-        f"(is_ch {stats['dch_is_ch']:,}) | minorities {_pct(stats['minorities'], n)} | "
+        f"(is_dch {stats['is_dch']:,}) | minorities {_pct(stats['minorities'], n)} | "
         f"pillars != 0 {_pct(stats['pillars'], n)} | theme {_pct(stats['theme'], n)}"
     )
     return stats
@@ -274,12 +257,12 @@ def log_project_stats(con: duckdb.DuckDBPyConnection) -> Dict[str, int]:
 
 def log_work_stats(con: duckdb.DuckDBPyConnection) -> Dict[str, int]:
     row = con.execute(
-        f"SELECT count(*), count(*) FILTER (WHERE language_detected = '{ENGLISH}'), count(pred), count(*) FILTER (WHERE is_ch) FROM work"
+        f"SELECT count(*), count(*) FILTER (WHERE language_detected = '{ENGLISH}'), count(pred), count(*) FILTER (WHERE is_dch) FROM work"
     ).fetchone()
-    stats = dict(zip(["rows", "english", "dch", "dch_is_ch"], row))
+    stats = dict(zip(["rows", "english", "dch", "is_dch"], row))
     logging.info(
         f"work: {stats['rows']:,} rows | English {_pct(stats['english'], stats['rows'])} | "
-        f"dch {_pct(stats['dch'], stats['english'])} of the English works (is_ch {stats['dch_is_ch']:,})"
+        f"dch {_pct(stats['dch'], stats['english'])} of the English works (is_dch {stats['is_dch']:,})"
     )
     return stats
 
@@ -336,10 +319,10 @@ def _discard(*paths: Path) -> None:
 
 
 @contextmanager
-def _new_database(out: Path, mem_mb: int, threads: int, tmp_dir: Optional[Union[str, Path]]) -> Iterator[duckdb.DuckDBPyConnection]:
+def _new_database(out: Path, mem_mb: int, threads: int) -> Iterator[duckdb.DuckDBPyConnection]:
     """Connection to `<out>.tmp`, which replaces `out` only when the block succeeds."""
     tmp, tmp_wal = out.with_name(out.name + ".tmp"), out.with_name(out.name + ".tmp.wal")
-    spill = Path(tmp_dir) if tmp_dir else out.with_name(out.name + ".spill")
+    spill = out.with_name(out.name + ".spill")
     out.parent.mkdir(parents=True, exist_ok=True)
     _discard(tmp, tmp_wal, spill)  # leftovers of a killed run
     spill.mkdir(parents=True)
@@ -354,12 +337,12 @@ def _new_database(out: Path, mem_mb: int, threads: int, tmp_dir: Optional[Union[
         _discard(tmp, tmp_wal, spill)
 
 
-def _check_arguments(entity: str, staging_db: Path, skip: Iterable[str], allow_stale: Iterable[str]) -> None:
+def _check_arguments(entity: str, staging_db: Path, skip: Iterable[str]) -> None:
     if entity not in FILE_ENRICHMENTS:
         raise AssembleError(f"entity must be project or work, not {entity!r}")
-    unknown = {*skip, *allow_stale} - set(SKIPPABLE)
+    unknown = set(skip) - set(SKIPPABLE)
     if unknown:
-        raise AssembleError(f"unknown --skip / --allow-stale name(s) {sorted(unknown)}; known: {SKIPPABLE}")
+        raise AssembleError(f"unknown --skip name(s) {sorted(unknown)}; known: {SKIPPABLE}")
     if not staging_db.exists():
         raise AssembleError(f"staging duckdb not found: {staging_db}")
 
@@ -367,7 +350,7 @@ def _check_arguments(entity: str, staging_db: Path, skip: Iterable[str], allow_s
 def _find_oa_topics_db(oa_topics_db: Optional[Union[str, Path]]) -> Path:
     path = Path(oa_topics_db or get_dumps_paths()["oa_topics"]["path_duck"])
     if not path.exists():
-        raise AssembleError(f"oa_topics_raw duckdb not found: {path} (--oa-topics-db)")
+        raise AssembleError(f"oa_topics_raw duckdb not found: {path}")
     return path
 
 
@@ -406,13 +389,11 @@ def assemble(
     mem_mb: int = 200_000,
     threads: int = 4,
     oa_topics_db: Optional[Union[str, Path]] = None,
-    tmp_dir: Optional[Union[str, Path]] = None,
-    allow_stale: Iterable[str] = (),
 ) -> Stats:
     """Builds the gold duckdb for `entity` ('project' or 'work') at `out`. Returns the logged stats."""
     start = time.time()
     staging_db, out, skip = Path(staging_db), Path(out), set(skip)
-    _check_arguments(entity, staging_db, skip, allow_stale)
+    _check_arguments(entity, staging_db, skip)
     check_complete(enrichment_dir, entity, skip)
     if entity == "project":
         oa_topics_db = _find_oa_topics_db(oa_topics_db)
@@ -422,9 +403,9 @@ def assemble(
     )
     sides = _Sides(enrichment_dir, entity, skip)
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    with _new_database(out, mem_mb, threads, tmp_dir) as con:
+    with _new_database(out, mem_mb, threads) as con:
         con.execute(f"ATTACH {sql_str(staging_db)} AS stg (READ_ONLY)")
-        check_current(con, enrichment_dir, entity, skip, allow_stale)
+        check_current(con, enrichment_dir, entity, skip)
         if entity == "project":
             stats = build_projects_file(con, sides, oa_topics_db, created_at)
         else:
@@ -438,35 +419,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Assemble the core_v4 gold duckdb (projects or works) from staging + side outputs.")
     parser.add_argument("--entity", choices=["project", "work"], required=True)
     parser.add_argument("--limit", action="store_true", help="use the core_v4_limit paths (dev sample)")
-    parser.add_argument("--staging-db", default=None, help="staging duckdb, read-only (default: config path_duck_staging)")
-    parser.add_argument("--enrichment-dir", default=None, help="side-output root (default: config path_enrichment_dir)")
     parser.add_argument("--out", default=None, help="gold duckdb to write (default: config path_duck_projects / path_duck_works)")
-    parser.add_argument("--allow-stale", default="", help="comma-separated side outputs to use even though they were computed against a different staging (e.g. nllb: reuse cached translations)")
     parser.add_argument("--skip", default="", help=f"comma-separated side outputs to leave out (defaults stay): {', '.join(SKIPPABLE)}")
-    parser.add_argument("--oa-topics-db", default=None, help="oa_topics_raw duckdb (default: config oa_topics path_duck)")
-    parser.add_argument("--tmp-dir", default=None, help="DuckDB spill directory (default: <out>.spill, removed at the end)")
     add_resource_args(parser, default_threads=psutil.cpu_count(logical=False) or 1)
     return parser
-
-
-def resolve_paths(args: argparse.Namespace) -> tuple:
-    """(staging_db, enrichment_dir, out) from the flags, falling back to the config."""
-    staging_db, enrichment_dir, out = args.staging_db, args.enrichment_dir, args.out
-    if not (staging_db and enrichment_dir and out):
-        r = resolve(
-            argparse.Namespace(
-                db=args.staging_db, variant="limit" if args.limit else "full", enrichment_dir=args.enrichment_dir, shard="0/1",
-                limit=None, test=None, entity=args.entity,
-            )
-        )
-        staging_db, enrichment_dir = r.db, r.enrichment_dir
-        if not out:
-            suffix = "_limit" if args.limit else ""
-            block, key = f"core_v4{suffix}", f"path_duck_{args.entity}s{suffix}"
-            out = get_pipeline_paths()[block].get(key)
-            if not out:
-                raise AssembleError(f"no --out given and config/pipelines.yaml {block} has no {key}")
-    return staging_db, enrichment_dir, out
 
 
 def _split_names(value: str) -> List[str]:
@@ -476,14 +432,12 @@ def _split_names(value: str) -> List[str]:
 def main(argv: Optional[Sequence[str]] = None) -> None:
     args = build_parser().parse_args(argv)
     setup_logging("core_v4", "assemble")
+    paths = config_paths(args.limit)
     try:
-        staging_db, enrichment_dir, out = resolve_paths(args)
         assemble(
-            args.entity, staging_db, enrichment_dir, out,
+            args.entity, paths["path_duck_staging"], paths["path_enrichment_dir"], args.out or paths[f"path_duck_{args.entity}s"],
             skip=_split_names(args.skip),
             mem_mb=args.mem_mb, threads=args.threads,
-            oa_topics_db=args.oa_topics_db, tmp_dir=args.tmp_dir,
-            allow_stale=_split_names(args.allow_stale),
         )
     except AssembleError as e:
         raise SystemExit(f"assemble: {e}") from None

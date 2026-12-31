@@ -78,16 +78,16 @@ def run(
     pool: Executor,
     *,
     max_in_flight: int,
-    limit: Optional[int] = None,
-    write: bool = True,
+    test_rows: Optional[int] = None,
     batch_rows: int = BATCH_ROWS,
 ) -> Counter:
     """Tags this shard's remaining works. Returns the number of works per language."""
     stamp = staging_stamp(con, "work")
+    write = test_rows is None
     if write:
         out.begin()
     counts, start = Counter(), time.time()
-    batches = con.execute(works_sql(out, limit)).to_arrow_reader(batch_rows)
+    batches = con.execute(works_sql(out, limit=test_rows)).to_arrow_reader(batch_rows)
     # buffersize: without it, map would read all works into memory before the first result
     for table in pool.map(identify_batch, batches, buffersize=max_in_flight):
         if write:
@@ -95,7 +95,7 @@ def run(
         counts.update(table["language"].to_pylist())
         logging.info(f"language: {counts.total():,} works, {counts.total() / (time.time() - start):,.0f} rows/s")
     log_summary(counts)
-    if write and limit is None:
+    if write:
         out.finish(stamp)
     return counts
 
@@ -109,7 +109,7 @@ def main() -> None:
     res = resolve(args)
     out = SideOutput(res.enrichment_dir, "language", "work", res.shard)
     with start_workers(LanguageIdentifier(), args.workers) as pool, open_staging(res.db) as con:
-        run(con, out, pool, max_in_flight=args.workers * 2, limit=res.limit, write=not res.dry_run)
+        run(con, out, pool, max_in_flight=args.workers * 2, test_rows=res.test_rows)
 
 
 if __name__ == "__main__":

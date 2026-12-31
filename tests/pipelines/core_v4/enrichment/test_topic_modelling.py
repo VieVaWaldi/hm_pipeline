@@ -3,6 +3,7 @@ import random
 import duckdb
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from enrichment.topic_modelling.classifier import TfidfTopicClassifier, normalise_text, normalise_texts
@@ -76,17 +77,15 @@ def test_run_writes_parts_and_marks_complete(env):
 
 
 def test_resume_skips_done_rows(env):
-    tm.run_projects(env[0], env[1], score_fn(env), allow_untranslated=True, limit=2)
     out = SideOutput(env[1], "topics", "project")
-    assert not out.is_complete()  # partial (--limit) run
-    assert len(read(env)) == 2
+    out.write(pa.table({"id": pa.array([project_id(1), project_id(2)], pa.uint64()), "topic_id": [100, 200], "score": [0.5, 0.5]}))
     assert tm.run_projects(env[0], env[1], score_fn(env), allow_untranslated=True) == 1  # only the remaining row
     assert out.is_complete() and len(read(env)) == 3
     assert tm.run_projects(env[0], env[1], score_fn(env), allow_untranslated=True) == 0  # nothing left
 
 
 def test_dry_run_writes_nothing(env):
-    tm.run_projects(env[0], env[1], score_fn(env), allow_untranslated=True, limit=2, dry_run=True)
+    tm.run_projects(env[0], env[1], score_fn(env), allow_untranslated=True, test_rows=2)
     assert not (env[1] / "topics" / "project").exists()
 
 

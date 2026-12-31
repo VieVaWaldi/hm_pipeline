@@ -128,7 +128,7 @@ The estimate uses the org-only 2018+ tier; the real 50M set also holds the proje
 (a few million rows) add a few percent. The `--shard I/N` flag splits it over gpu-test nodes (3 GPUs there, up to 12 h each).
 ### End to end (glue, gpu-test, defaults)
 
-`nllb_translation.py` on 60,000 works (a `--limit` run, so no `_SUCCESS`; output in `data/enrichment/nllb_sample/e2e_scale/`,
+`nllb_translation.py` on 60,000 works (a partial run, so no `_SUCCESS`; output in `data/enrichment/nllb_sample/e2e_scale/`,
 not from the org-only 2018+ tier): 93,757 fields seen (`nllb/seen`), 17,739 translated fields on 12,702 works (`nllb`),
 21,705 chunks. 12,420 source tokens/s, 173 chunks/s, 421 works/s. Time split: LID 16 s, translation 125 s, of 143 s total
 (the rest is reading and writing). Extrapolated linearly, 50M works take 33 GPU-hours, in line with the 37 h above (21% of

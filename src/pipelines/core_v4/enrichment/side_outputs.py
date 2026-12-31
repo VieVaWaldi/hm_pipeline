@@ -111,7 +111,7 @@ SCHEMAS = {
     ),
     "topics": pa.schema([("id", pa.uint64()), ("topic_id", pa.int32()), ("score", pa.float32())]),
     "theme": pa.schema([("id", pa.uint64()), ("theme", pa.string())]),
-    "dch": pa.schema([("id", pa.uint64()), ("is_ch", pa.bool_()), ("pred", pa.float32())]),
+    "dch": pa.schema([("id", pa.uint64()), ("is_dch", pa.bool_()), ("pred", pa.float32())]),
     "minorities": pa.schema([("id", pa.uint64()), ("minority_qid", pa.list_(pa.string()))]),
     "pillars": pa.schema([("id", pa.uint64()), ("pillars", pa.uint8())]),
     "geolocation": pa.schema(

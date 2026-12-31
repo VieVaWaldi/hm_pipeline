@@ -15,7 +15,6 @@ rule core_v4_geolocation:
     output:
         CORE_V4_GEOLOCATION_SUCCESS,
     params:
-        variant=CORE_V4_VARIANT,
         max_requests=int(config.get("geolocation_max_requests") or 0),
         permanent="--permanent" if str(config.get("geolocation_permanent")).lower() in ("1", "true", "yes") else "",
     resources:
@@ -26,5 +25,5 @@ rule core_v4_geolocation:
     log:
         str(LOGGING_PATH / f"core_v4_geolocation{CORE_V4_SUFFIX}.log"),
     shell:
-        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.geolocation --variant {params.variant} "
+        "JOB_MEM_MB={resources.mem_mb} python -m pipelines.core_v4.enrichment.geolocation {CORE_V4_LIMIT_FLAG} "
         "--max-requests {params.max_requests} {params.permanent} &> {log}"

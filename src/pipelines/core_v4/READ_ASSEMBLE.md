@@ -19,12 +19,8 @@ uv run python -m pipelines.core_v4.assemble --entity work --mem-mb 200000 --thre
 uv run python -m pipelines.core_v4.assemble --entity work --limit   # reads and writes the files of a limit run
 ```
 
-It stops when an enrichment is not finished (no `_SUCCESS`) or ran on a different staging. To build anyway:
-
-| option | effect |
-|---|---|
-| `--skip nllb,dch` | does not read these enrichments, their columns get the defaults below |
-| `--allow-stale nllb` | uses results from a different staging, matched by id. A text that changed under the same id keeps its old result. |
+It stops when an enrichment is not finished (no `_SUCCESS`) or ran on a different staging: rerun the enrichment.
+`--skip nllb,dch` builds without these enrichments, their columns get the defaults below.
 
 All other options: `--help`.
 
@@ -36,7 +32,7 @@ All columns of the staging are kept.
 |---|---|---|
 | project | `title`, `summary`: replaced by the English translation if there is one | the original |
 | project | `is_translated`: true if any field was translated | false |
-| project, work | `is_ch`, `pred`: cultural heritage or not, and how sure the classifier is (0 to 1) | NULL: not classified |
+| project, work | `is_dch`, `pred`: cultural heritage or not, and how sure the classifier is (0 to 1) | NULL: not classified |
 | project | `minority_qid`: list of Wikidata ids | `[]` |
 | project | `pillars`: bitmask, lowest bit first: inclusive, sustainable, resilient, innovative, global | 0 |
 | project | `theme` | NULL |

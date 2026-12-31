@@ -140,13 +140,12 @@ def run_entity(
     enrichment_dir: str,
     *,
     shard: Shard = Shard(),
-    limit: Optional[int] = None,
-    dry_run: bool = False,
+    test_rows: Optional[int] = None,
     min_prob: float = DEFAULT_MIN_PROB,
     chunk_rows: int = CHUNK_ROWS,
 ) -> Dict[str, int]:
-    """Translates every not-yet-seen row of `entity`. `_SUCCESS` is only written for a full,
-    non-dry, unlimited run. Returns counters."""
+    """Translates every not-yet-seen row of `entity`. Returns counters."""
+    dry_run = test_rows is not None
     stamp = staging_stamp(con, entity)
     nllb_out = SideOutput(enrichment_dir, "nllb", entity, shard=shard)
     seen_out = SideOutput(enrichment_dir, "nllb/seen", entity, shard=shard)
@@ -157,7 +156,7 @@ def run_entity(
     timings: Dict[str, float] = {}
     start = time.perf_counter()
     for batch in field_batches(
-        con, entity, fields, batch_size=chunk_rows, shard=shard, exclude_ids_sql=seen_out.done_ids_sql(), limit=limit
+        con, entity, fields, batch_size=chunk_rows, shard=shard, exclude_ids_sql=seen_out.done_ids_sql(), limit=test_rows
     ):
         nllb_rows, seen_rows = process_rows(_batch_to_rows(batch, fields), lid, translator, min_prob, timings)
         counters["rows"] += batch.num_rows
@@ -176,7 +175,7 @@ def run_entity(
             f"{counters['rows'] / elapsed:.0f} rows/s (LID {timings.get('lid', 0):.0f}s, "
             f"translate {timings.get('translate', 0):.0f}s of {elapsed:.0f}s)"
         )
-    if not dry_run and limit is None:
+    if not dry_run:
         nllb_out.finish(stamp)
         seen_out.finish(stamp)
     return counters
@@ -212,7 +211,7 @@ def main(argv: Optional[list] = None) -> None:
         fields = args.fields or NLLB_FIELDS[entity]
         counters = run_entity(
             con, entity, fields, lid, translator, cfg.enrichment_dir,
-            shard=cfg.shard, limit=cfg.limit, dry_run=cfg.dry_run, min_prob=args.min_prob, chunk_rows=args.chunk_rows,
+            shard=cfg.shard, test_rows=cfg.test_rows, min_prob=args.min_prob, chunk_rows=args.chunk_rows,
         )
         s = translator.stats
         logging.info(

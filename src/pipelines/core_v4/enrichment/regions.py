@@ -59,10 +59,11 @@ def regions_sql(con: duckdb.DuckDBPyConnection, shard: Shard = Shard(), exclude_
     return sql + (f" LIMIT {int(limit)}" if limit is not None else "")
 
 
-def run(con: duckdb.DuckDBPyConnection, out: SideOutput, *, limit: Optional[int] = None, write: bool = True) -> int:
+def run(con: duckdb.DuckDBPyConnection, out: SideOutput, *, test_rows: Optional[int] = None) -> int:
+    write = test_rows is None
     if write:
         out.begin()
-    sql = regions_sql(con, out.shard, out.done_ids_sql() if write else None, limit)
+    sql = regions_sql(con, out.shard, out.done_ids_sql() if write else None, limit=test_rows)
     total = 0
     cursor = con.cursor()  # a cursor is its own connection: temp macros are per connection
     register_country_macro(cursor)
@@ -71,7 +72,7 @@ def run(con: duckdb.DuckDBPyConnection, out: SideOutput, *, limit: Optional[int]
         if write:
             out.write(pa.Table.from_batches([batch]))
     cursor.close()
-    if write and limit is None:
+    if write:
         out.finish(staging_stamp(con, "organization"))
     logging.info(f"regions: {total:,} rows {'written' if write else 'computed (--test, nothing written)'}")
     return total
@@ -86,7 +87,7 @@ def main() -> None:
     out = SideOutput(res.enrichment_dir, "regions", "organization", res.shard)
     con = open_staging(res.db)
     try:
-        run(con, out, limit=res.limit, write=not res.dry_run)
+        run(con, out, test_rows=res.test_rows)
     finally:
         con.close()
 

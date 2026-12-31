@@ -6,7 +6,7 @@ from pipelines.core_v4.enrichment.side_outputs import SCHEMAS, Shard, SideOutput
 
 
 def dch_table(ids):
-    return pa.table({"id": pa.array(ids, pa.uint64()), "is_ch": [True] * len(ids), "pred": [0.9] * len(ids)})
+    return pa.table({"id": pa.array(ids, pa.uint64()), "is_dch": [True] * len(ids), "pred": [0.9] * len(ids)})
 
 
 def test_shard_parse_and_sql():

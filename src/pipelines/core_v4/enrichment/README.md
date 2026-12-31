@@ -35,7 +35,7 @@ when the output is complete (holding the staging fingerprint: see below). Paths 
 | english_works | work | id, title, description (first 5,000 characters), subjects, container: English works only, in 60 files, newest first. Shard I of the works dch and topics reads file I. |
 | topics | project, work | id, topic_id, score (works: English ones only) |
 | theme | project, work | id, theme (sparse) |
-| dch | project, work | id, is_ch, pred (works: English ones only) |
+| dch | project, work | id, is_dch, pred (works: English ones only) |
 | minorities | project, work | id, minority_qid VARCHAR[] (sparse) |
 | pillars | project, work | id, pillars UTINYINT (sparse) |
 | geolocation | organization | id, lat, lon, geolocation_source (`mapbox` \| `mapbox_temporary`), confidence (`exact` \| `high` \| `medium` \| `street`) |
@@ -63,19 +63,18 @@ say what was processed. Recompute them wholesale (pure SQL/CPU, cheap) or write 
 - One streaming Arrow cursor per run (`text_sources.text_batches`), no `OFFSET`, no `fetchall()`.
 - Resume by anti-joining against the ids already in the side parquet (`exclude_ids_sql=out.done_ids_sql()`).
 - There is no `ORDER BY` (too expensive on 50M rows): never rely on row order or offsets.
-- Every CLI uses `cli.add_common_args` / `cli.resolve`: `--db`, `--variant`, `--enrichment-dir`,
-  `--limit N`, `--test N` (dry run, no writes), `--shard I/N`, `--entity`, `--allow-untranslated`.
+- Every CLI uses `cli.add_common_args` / `cli.resolve`: `--db`, `--limit` (dev sample paths), `--enrichment-dir`,
+  `--test N` (dry run, no writes), `--shard I/N`, `--entity`, `--allow-untranslated`.
 
 ## Staging fingerprint
 
-Side outputs are never cleared when staging is rebuilt (a rebuild with another `--limit` / dump leaves the old
+Side outputs are never cleared when staging is rebuilt (a rebuild with another sample size or dump leaves the old
 rows behind), so every `_SUCCESS` records what it was computed against: `fingerprint.staging_stamp(con,
 entity)` = `{n: row count, sum: sum of the ids, xor: xor of the ids}`, one scan of the `id` column (cheap for 50M works),
 order independent. Each enrichment computes it at the start of its run and passes it to `SideOutput.finish(stamp)`; the shards of one output
 must agree or the output never completes (`ShardStampMismatch`); the Snakemake `core_v4_success` rules stamp too. Assemble
-compares it with the current staging and fails with a clear message on a mismatch unless `--allow-stale name1,name2` is passed
-(`--allow-stale nllb` keeps cached translations of a rebuilt staging for rows whose id still exists: READ_ASSEMBLE.md
-explains the risk). An empty marker (older run) counts as stale. Not covered: same ids, changed text.
+compares it with the current staging and fails with a clear message on a mismatch. An empty marker (older run) counts as
+stale. Not covered: same ids, changed text.
 
 ## Text fields
 

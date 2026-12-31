@@ -2,11 +2,12 @@ import json
 import shutil
 
 import duckdb
+import pyarrow as pa
 import pytest
 
 from enrichment.minority_matching.matcher import Group, Rules
 from tests.pipelines.core_v4.staging_fixture import make_staging_fixture, project_id, work_id
-from pipelines.core_v4.enrichment.minorities import run_entity
+from pipelines.core_v4.enrichment.minorities import SEEN_SCHEMA, run_entity
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 
 GROUPS = [Group("Q8060", ["Roma", "Romani", "Romany"], "Romani people"), Group("Q99", ["urban planning"], "Planners")]
@@ -47,11 +48,10 @@ def test_project_hit_via_name_keyword(staging, tmp_path):
 
 
 def test_resume_skips_seen_rows(staging, tmp_path):
-    run(staging, tmp_path, "work", limit=2)  # partial run: not complete
-    assert not SideOutput(tmp_path, "minorities", "work").is_complete()
-    assert len(seen_ids(tmp_path, "work")) == 2
-    second = run(staging, tmp_path, "work")
-    assert second["rows"] == 1  # only the row not seen yet
+    SideOutput(tmp_path, "minorities", "work").write(pa.table({"id": pa.array([work_id(2)], pa.uint64()), "minority_qid": [["Q8060"]]}))
+    seen = SideOutput(tmp_path, "minorities/seen", "work", schema=SEEN_SCHEMA)
+    seen.write(pa.table({"id": pa.array([work_id(1), work_id(2)], pa.uint64())}))
+    assert run(staging, tmp_path, "work")["rows"] == 1  # only the row not seen yet
     assert len(seen_ids(tmp_path, "work")) == 3
     assert hits(tmp_path, "work") == {work_id(2): ["Q8060"]}
     third = run(staging, tmp_path, "work")
@@ -66,7 +66,7 @@ def test_deleted_results_are_redone(staging, tmp_path):
 
 
 def test_dry_run_writes_nothing(staging, tmp_path):
-    result = run(staging, tmp_path, "work", dry_run=True)
+    result = run(staging, tmp_path, "work", test_rows=10)
     assert result["rows_hit"] == 1
     assert not (tmp_path / "minorities").exists()
 

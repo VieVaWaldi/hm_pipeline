@@ -50,7 +50,7 @@ Running a target also runs everything it depends on, if work needs to be done.
 * Missing sources are built automatically, so `core_v4` alone is enough on an empty machine.
 * All targets except the extraction also write reports to `reports/`.
 * Any rule can be a target too, for example `core_v4_assemble_projects` for projects only.
-* Serving is not a rule yet, see [EXPORT_README.md](../src/pipelines/core_v4/serving/EXPORT_README.md).
+* Serving is not a rule yet, see [serving/README.md](../src/pipelines/core_v4/serving/README.md).
 
 **Checklist:**
 * [ ] Download and place `oa_topics` CSV

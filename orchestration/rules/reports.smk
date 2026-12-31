@@ -30,7 +30,6 @@ REPORTS = {
     f"pipelines/{CORE_V4_PIPELINE}/staging{CORE_V4_SUFFIX}": (rules.core_v4_transformation.output, "core_v4"),
     f"pipelines/{CORE_V4_PIPELINE}/projects{CORE_V4_SUFFIX}": (rules.core_v4_assemble_projects.output, "core_v4"),
     f"pipelines/{CORE_V4_PIPELINE}/works{CORE_V4_SUFFIX}": (rules.core_v4_assemble_works.output, "core_v4"),
-    f"pipelines/{CORE_V4_PIPELINE}/works_base{CORE_V4_SUFFIX}": (rules.core_v4_assemble_works_base.output, "core_v4"),
 }
 
 

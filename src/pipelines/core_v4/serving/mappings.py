@@ -1,36 +1,28 @@
-"""Final index settings + mappings (JSON copies live in mappings/*.json, regenerate with `python mappings.py --dump`).
+"""Index settings and mappings of the five OpenSearch indexes.
 
 Conventions: raw columns keep their DuckDB names (camelCase), derived fields are snake_case. Ids are strings (UBIGINT > signed long).
 Only text users search is `text`; everything filtered/faceted is `keyword`; shown-only fields are `index: false`. `dynamic: strict`
 everywhere, so a column added to an export SQL without a mapping fails loudly at load time.
-Decision numbers (D..) refer to ../SERVING_DESIGN.md.
 """
-import argparse
-import json
-from pathlib import Path
 
-# prod shard plan (D-topology): works 4 (HDD: fewer shards = fewer random reads, still 4 threads per query), projects 1 (user decision 2026-09-21: 3.9M docs / ~8 GB is fine
-# for one Lucene shard and every facet/terms count is EXACT with a single shard; fallback if the aggs are too slow on the VM: projects=2 + shard_size 500), rest 1.
-# The laptop test uses 1 everywhere (--shards works=1,projects=1 in load.py).
+# works: 4 threads per query, more shards would mean more random reads on the HDD.
+# projects: facet counts are only exact with a single shard, and ~8 GB fits in one.
 PROD_SHARDS = {"works": 4, "projects": 1, "organisations": 1, "minorities": 1, "grants": 1}
-# title.sayt (project title autocomplete, user wants it): max_shingle_size 3 -> 2 shrinks it, see SERVING_DESIGN.md section 6 for the measurement
+# Autocomplete on project titles: 2 instead of 3 saves 1.5 GB but finds slightly fewer titles after 2 or 3 typed words.
 TITLE_SHINGLE = 3
 
-
-# Stored-field codec per index. Measured on real project data (200k slice, 2000-hit fetch of the query network): best_compression 255 ms,
-# default (LZ4) 33 ms for +17% disk, so everything the api fetches in bulk (projects, organisations mget) uses the default codec. Only
-# works (26+ GB, fetched 10-20 docs per page) keeps best_compression: smaller index = more of it in the page cache on the HDD VM.
+# best_compression makes fetching 2,000 docs 8 times slower, so indexes the api fetches in bulk use the default codec.
+# works are fetched 10-20 at a time, there a smaller index matters more: more of it fits in the page cache.
 CODEC = {"works": "best_compression"}
 
 
-# HDD notes from heritagemonitor/infra/PRODUCTION.md.
 def settings(shards: int = 1, refresh: str = "30s", codec: str = "default") -> dict:
     return {
         "number_of_shards": shards,
         "number_of_replicas": 0,
         "refresh_interval": refresh,
         "codec": codec,
-        "merge.scheduler.max_thread_count": 1,
+        "merge.scheduler.max_thread_count": 1,  # the VM has an HDD
         "translog.flush_threshold_size": "1gb",
         "analysis": {
             "filter": {"en_stem": {"type": "stemmer", "language": "light_english"}},
@@ -54,7 +46,7 @@ DBL = {"type": "double"}
 BOOL = {"type": "boolean"}
 DATE = {"type": "date"}
 OBJ_OFF = {"type": "object", "enabled": False}                      # kept in _source only
-RANK = {"type": "rank_feature"}                                     # D33: must be > 0, NULL in the export when 0
+RANK = {"type": "rank_feature"}                                     # must be > 0, the export writes NULL for 0
 
 
 def sayt(max_shingle_size: int = 3) -> dict:
@@ -74,16 +66,16 @@ def projects(title_shingle: int = TITLE_SHINGLE) -> dict:
             "startDate": DATE, "endDate": {**DATE, "index": False}, "year": INT,
             "openAccessMandateForPublications": {**BOOL, "index": False}, "openAccessMandateForDataset": {**BOOL, "index": False},
             "fundings": OBJ_OFF, "frameworkProgrammes": KW,
-            "currency": KW, "funded_amount": DBL, "funded_amount_eur": DBL, "funded_eur_per_org": DBL,   # D13/D14/D21
+            "currency": KW, "funded_amount": DBL, "funded_amount_eur": DBL, "funded_eur_per_org": DBL,
             "is_translated": BOOL, "is_ch": BOOL,
-            "pred": {"type": "float", "index": False, "doc_values": False},   # D8/D31: display-only, no filter/agg/sort
+            "pred": {"type": "float", "index": False, "doc_values": False},   # display only
             "minority_qids": KW, "pillars": {"type": "byte"}, "pillar_list": KW, "theme": KW,
-            "topic_id": KW, "subfield_id": KW, "field_id": KW, "domain_id": KW,      # nullable (D29)
+            "topic_id": KW, "subfield_id": KW, "field_id": KW, "domain_id": KW,
             "org_ids": {**KW, "eager_global_ordinals": True},   # aggregated by experts / org network / funding map: build the global ordinals at refresh, not on the first query
             "org_names": {"type": "text", "analyzer": "hm_name", "norms": False},     # positions kept: phrase search on institution names
-            "org_regions": KW, "org_countries": KW, "coordinator_ids": KW,           # D30
+            "org_regions": KW, "org_countries": KW, "coordinator_ids": KW,
             "org_count": INT, "work_count": INT,
-            "funder": KW, "programme": KW, "funder_names": KW, "funding_stream_ids": KW,   # D20 facets
+            "funder": KW, "programme": KW, "funder_names": KW, "funding_stream_ids": KW,
         },
     }
 
@@ -96,14 +88,14 @@ ORGANISATIONS = {
         "legalShortName": {**NAME, "fields": {"sayt": sayt(3)}},
         "alternativeNames": {**NAME, "fields": {"sayt": sayt(3)}},
         "websiteUrl": KW_STORED, "countryCode": KW, "rorId": KW, "wikiId": KW_STORED,
-        "pids": OBJ_OFF, "rorStatus": KW, "rorEstablished": {**INT, "index": False}, "rorTypes": KW,   # 'unknown' bucket (D26)
+        "pids": OBJ_OFF, "rorStatus": KW, "rorEstablished": {**INT, "index": False}, "rorTypes": KW,   # 'unknown' when empty
         "rorLocations": KW_STORED, "rorRelationships": KW_STORED,
         "geo": {"type": "geo_point"}, "geolocation_source": KW,
         "address_street": KW_STORED, "address_postalcode": KW_STORED, "address_city": NAME, "address_country": KW,
-        "nuts3": KW, "region": KW,                                                                       # 'Unknown' bucket (D26)
-        "name_key": KW,                                                                                  # D19: duplicate institutions
+        "nuts3": KW, "region": KW,                                                                       # 'Unknown' when empty
+        "name_key": KW,                                                                                  # groups duplicate institutions
         "project_count": INT, "work_count": INT, "dch_project_count": INT, "has_dch_project": BOOL, "total_funding_eur": DBL,
-        "rank_projects": RANK, "rank_works": RANK, "rank_funding": RANK,                                 # D33
+        "rank_projects": RANK, "rank_works": RANK, "rank_funding": RANK,
     },
 }
 
@@ -115,12 +107,12 @@ WORKS = {
         "authors": {**NAME, "norms": False, "index_options": "positions"}, "author_count": {**INT, "index": False},
         "publication_date": {**DATE, "index": False}, "year": INT,
         "publisher": KW, "container_name": {**NAME, "norms": False},
-        "open_access_color": KW, "best_access_right": KW, "language": KW,     # language normalised (D23)
+        "open_access_color": KW, "best_access_right": KW, "language": KW,
         "citation_count": INT, "doi": KW,
-        "pdf_url": KW_STORED, "landing_url": KW_STORED,                        # D5/D25
+        "pdf_url": KW_STORED, "landing_url": KW_STORED,
         "project_ids": KW, "organisation_ids": KW, "org_count": {**INT, "index": False},
-        "is_ch_via_project": BOOL,   # proxy (D4): any linked project is_ch; never a classification of the work itself
-        "minority_qids": KW,         # proxy (D4b): union over linked projects
+        "is_ch_via_project": BOOL,   # any linked project is_ch, not a classification of the work itself
+        "minority_qids": KW,         # union over the linked projects
     },
 }
 
@@ -145,7 +137,7 @@ MINORITIES = {
 GRANTS = {
     "dynamic": "strict",
     "properties": {
-        "id": KW, "funder": KW, "programme": KW, "action": KW,   # D20: same two facets as projects
+        "id": KW, "funder": KW, "programme": KW, "action": KW,   # same facets as projects
         "description": {**TEXT, "fields": {"sayt": sayt(3)}},
         "funder_name": {**NAME, "fields": {"keyword": {"type": "keyword", "ignore_above": 256}}},
         "jurisdiction": KW, "is_pseudo": BOOL,                    # is_pseudo: 'NONE::<funder>' = fundings without a stream id
@@ -170,18 +162,3 @@ def parse_shards(spec: str | None) -> dict[str, int]:
             k, v = part.split("=")
             out[k.strip()] = int(v)
     return out
-
-
-def dump(out_dir: Path) -> None:
-    out_dir.mkdir(exist_ok=True)
-    for name in INDEX_NAMES:
-        body = {"settings": settings(PROD_SHARDS[name], codec=CODEC.get(name, "default")), "mappings": mapping_for(name)}
-        (out_dir / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
-        print("wrote", out_dir / f"{name}.json")
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--dump", action="store_true", help="write mappings/<index>.json (prod shard counts)")
-    if ap.parse_args().dump:
-        dump(Path(__file__).parent / "mappings")

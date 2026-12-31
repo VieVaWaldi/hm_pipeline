@@ -1,7 +1,6 @@
 -- Shared macros + small tables for the final export. Everything here is TEMP (the source DB is opened read-only).
--- Decisions: see ../../SERVING_DESIGN.md (D-numbers in the comments).
 
--- ---- D14: ECB euro reference rates of 2026-09-18, units of currency per 1 EUR (spot-checked against the raw ECB xml on 2026-09-20).
+-- ---- ECB euro reference rates of 2026-09-18, units of currency per 1 EUR (spot-checked against the raw ECB xml on 2026-09-20).
 -- HRK (fixed 7.53450, Croatia joined the euro 2023) and BGN (fixed peg 1.95583) are not in the ECB list.
 -- A currency not in this table -> funded_amount_eur NULL (never guess).
 CREATE OR REPLACE TEMP TABLE fx AS
@@ -12,7 +11,7 @@ SELECT * FROM (VALUES
   ('INR', 109.8755), ('KRW', 1590.76), ('MXN', 19.6855), ('MYR', 4.6763), ('NZD', 2.0068), ('PHP', 71.972), ('SGD', 1.4651),
   ('THB', 38.225), ('ZAR', 18.6482), ('HRK', 7.53450), ('BGN', 1.95583)) AS t(currency, units_per_eur);
 
--- D21: currency normalisation. NULL currency of SNSF (Swiss, 92k projects with an amount but no currency) -> CHF;
+-- Currency normalisation. NULL currency of SNSF (Swiss, 92k projects with an amount but no currency) -> CHF;
 -- '$' is USD except for NHMRC (Australian) -> AUD; everything else as is.
 CREATE OR REPLACE TEMP MACRO hm_cur(cur, funders) AS
   CASE WHEN cur IS NULL AND list_contains(coalesce(funders, []), 'SNSF') THEN 'CHF'
@@ -20,7 +19,7 @@ CREATE OR REPLACE TEMP MACRO hm_cur(cur, funders) AS
        WHEN cur = '$' THEN 'USD'
        ELSE cur END;
 
--- D27: text cleaning (`hm_clean`), tested in test_usecases.py (`hm_clean_unit`) and verify_clean.py on the real data.
+-- Text cleaning (`hm_clean`).
 -- The source data (OpenAIRE / Crossref / Cordis) carries HTML: `&amp;`, double-escaped `&amp;amp;` / `&amp;lt;`, numeric entities, and real markup
 -- like `CO<sub>2</sub>`. Order of operations: (1) decode entities twice (so `&amp;lt;` -> `&lt;` -> `<`), everything except `&amp;` first and `&amp;`
 -- LAST in each pass; (2) strip a WHITELIST of real tags: inline tags -> '' (`CO<sub>2</sub>` -> `CO2`), block tags -> ' ' (`a<br>b` -> `a b`);
@@ -112,15 +111,15 @@ CREATE OR REPLACE TEMP MACRO hm_clean(s) AS nullif(trim(regexp_replace(hm_strip(
 -- list of texts: clean every element, drop the ones that become empty
 CREATE OR REPLACE TEMP MACRO hm_clean_list(l) AS list_filter(list_transform(l, lambda x: hm_clean(x)), lambda x: x IS NOT NULL);
 
--- D19: name_key = normalised legalName + '|' + countryCode; used by the api to drop self-pairs / group duplicate institutions.
+-- name_key = normalised legalName + '|' + countryCode; used by the api to drop self-pairs / group duplicate institutions.
 CREATE OR REPLACE TEMP MACRO hm_name_key(name, cc) AS
   trim(regexp_replace(lower(strip_accents(coalesce(hm_clean(name), ''))), '[^\p{L}\p{N}]+', ' ', 'g'))
   || '|' || lower(coalesce(cc, ''));
 
--- D28: year only inside 1950..2040 (the data has 1900..2125 junk); startDate/endDate stay raw for the overview.
+-- year only inside 1950..2040 (the data has 1900..2125 junk); startDate/endDate stay raw for the overview.
 CREATE OR REPLACE TEMP MACRO hm_year(d) AS CASE WHEN year(d) BETWEEN 1950 AND 2040 THEN year(d)::INTEGER END;
 
--- D23: works language. 3-letter ISO 639-2 codes, 30 "pairs" like fra/fre, esl/spa. Take the first part, map the ISO B-codes and
+-- works language. 3-letter ISO 639-2 codes, 30 "pairs" like fra/fre, esl/spa. Take the first part, map the ISO B-codes and
 -- the non-ISO 'esl' to the T-code, 'und' -> NULL (36% of works: unknown, not a language).
 CREATE OR REPLACE TEMP MACRO hm_lang(code) AS
   CASE WHEN code IS NULL OR lower(split_part(code, '/', 1)) IN ('und', '') THEN NULL
@@ -129,7 +128,7 @@ CREATE OR REPLACE TEMP MACRO hm_lang(code) AS
                           'rum': 'ron', 'slo': 'slk', 'tib': 'bod', 'wel': 'cym', 'esl': 'spa'}[lower(split_part(code, '/', 1))],
                      lower(split_part(code, '/', 1))) END;
 
--- ---- works: url extraction rules (D5/D25, verified on the cluster with 0 mismatches, results section G6). `&amp;` unescaped.
+-- ---- works: url extraction rules (`&amp;` unescaped)
 CREATE OR REPLACE TEMP MACRO wk_is_pdf_strict(u) AS regexp_matches(lower(split_part(u, '?', 1)), '\.pdf$');
 CREATE OR REPLACE TEMP MACRO wk_is_pdf_loose(u) AS (regexp_matches(lower(split_part(u, '?', 1)), '\.pdf$') OR contains(lower(u), '/pdf'));
 CREATE OR REPLACE TEMP MACRO wk_all_urls(ins) AS flatten(list_transform(ins, lambda i: coalesce(i.urls, [])));

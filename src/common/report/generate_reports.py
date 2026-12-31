@@ -27,7 +27,7 @@ REPORTS_ROOT = get_project_root_path() / "reports"
 
 
 def _duck_label(key: str) -> str:
-    """"path_duck" -> "", "path_duck_works_base" -> "works_base",
+    """"path_duck" -> "", "path_duck_works" -> "works",
     "path_staging_duck" -> "staging" — config files don't agree on whether the
     duck-ness is a prefix or suffix, so strip both forms."""
     label = key.replace("path_duck", "").replace("path_", "").replace("duck", "")

@@ -73,7 +73,7 @@ addopts = "--import-mode=importlib"  # lets two test files in different folders 
 dev = [
     "pytest>=9.1.1",
 ]
-# Light install for the OpenSearch serving step (export loader + tests) on the VM with no torch/CUDA
+# Light install for the OpenSearch serving step (export and load) on the VM with no torch/CUDA
 serving = [
     "duckdb",
     "opensearch-py",

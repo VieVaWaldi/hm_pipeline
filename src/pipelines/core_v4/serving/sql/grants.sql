@@ -1,5 +1,5 @@
--- grants index docs: derived, one doc per funding stream (D7/D20). id = cleaned fundingStream.id, or 'NONE::<funder>' for the funder-level
--- pseudo stream of fundings without a stream id. funder = fundings.shortName. Deviation from the design doc's "1 bucket": one per funder.
+-- grants index docs: derived, one doc per funding stream. id = cleaned fundingStream.id, or 'NONE::<funder>' for the funder-level
+-- pseudo stream of fundings without a stream id. funder = fundings.shortName.
 COPY (
 SELECT stream_id AS id, any_value(funder) AS funder, any_value(programme) AS programme, any_value(action) AS action,
        any_value(description) AS description, any_value(funder_name) AS funder_name, any_value(jurisdiction) AS jurisdiction,

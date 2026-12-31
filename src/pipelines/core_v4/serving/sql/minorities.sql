@@ -1,9 +1,9 @@
 -- minorities index docs: every column + rollups from their projects + a title blob (searchable, not returned).
--- D32 (open): Manx / Russians / Turkish look like keyword false positives; ranking puts the seed groups first, groups without project last.
+-- Groups without a project stay in the index. Tags come from keyword matches: some (Russians, Turkish) have many false positives.
 COPY (
 WITH pm AS (
     SELECT p.id AS pid, unnest(pmq.minority_qid) AS qid, hm_clean(p.title) AS title, hm_clean(p.acronym) AS acronym, p.pred, p.is_ch, pt.topic_id::VARCHAR AS topic_id
-    FROM project p JOIN p_minority pmq ON pmq.pid = p.id LEFT JOIN p_topic pt ON pt.pid = p.id   -- p_minority: stored tags or the optional override
+    FROM project p JOIN p_minority pmq ON pmq.pid = p.id LEFT JOIN p_topic pt ON pt.pid = p.id
 ), agg AS (
     SELECT qid, count(*)::INTEGER AS project_count, (count(*) FILTER (is_ch))::INTEGER AS dch_project_count,
            -- whole blob is 0.75M chars in prod (largest group 187k): capped at 200 projects / 20k chars per group
@@ -14,7 +14,7 @@ WITH pm AS (
     FROM (SELECT qid, topic_id, count(*)::INTEGER AS n FROM pm WHERE topic_id IS NOT NULL GROUP BY 1, 2) GROUP BY qid
 ), oc AS (
     SELECT pm.qid, count(DISTINCT po.oid)::INTEGER AS org_count FROM pm JOIN po ON po.pid = pm.pid GROUP BY pm.qid
-), wk AS (   -- works reached through the minority's projects (proxy, D4b)
+), wk AS (   -- works reached through the minority's projects (not a property of the work)
     SELECT pm.qid, count(DISTINCT r.target)::INTEGER AS work_count
     FROM pm JOIN relation r ON r.source = pm.pid AND r.sourceType = 'project' AND r.targetType = 'product' GROUP BY pm.qid
 )

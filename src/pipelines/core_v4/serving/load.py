@@ -137,7 +137,7 @@ def main() -> None:
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=9200)
     ap.add_argument("--ssl", action="store_true")
-    ap.add_argument("--prefix", default="", help="index name prefix (local tests: hm_ or real_; prod: empty)")
+    ap.add_argument("--prefix", default="", help="index name prefix (prod: empty)")
     ap.add_argument("--suffix", default="", help="e.g. _v1: create <prefix><name>_v1 and switch the alias <prefix><name>")
     ap.add_argument("--only", default=",".join(INDEX_NAMES))
     ap.add_argument("--shards", default=None, help="override, e.g. works=1,projects=1 (defaults: %s)" % PROD_SHARDS)

@@ -1,9 +1,9 @@
--- works index docs (trimmed, D4/D4b/D5/D22/D23/D25): no abstract, no influence/views/subjects/instances/formats/sources/other pids.
+-- works index docs (trimmed): no abstract, no influence/views/subjects/instances/formats/sources/other pids.
 -- Run once per chunk: `w.id % {N} = {K}` splits the 50M works into N Parquet files (resumable, bounded memory). {SAMPLE_FILTER} is empty
--- or `AND hash(w.id) % S = 0` for smoke runs. Links live HERE (many side, D2): project_ids / organisation_ids as VARCHAR[].
+-- or `AND hash(w.id) % S = 0` for smoke runs. Links live here, on the many side: project_ids / organisation_ids as VARCHAR[].
 --   project_ids[]        empty for works without a project relation
---   is_ch_via_project    PROXY (D4): any linked project has is_ch. minority_qids PROXY (D4b): union over linked projects. Never a property of the work.
---   organisation_ids[]   capped at 100 (p99 41, max 2,660), org_count keeps the true number (D22)
+--   is_ch_via_project    PROXY: any linked project has is_ch. minority_qids PROXY: union over linked projects. Never a property of the work.
+--   organisation_ids[]   capped at 100 (p99 41, max 2,660), org_count keeps the true number
 COPY (
 WITH wp AS (
     SELECT r.target AS wid, list(r.source::VARCHAR ORDER BY r.source) AS project_ids,
@@ -17,7 +17,7 @@ WITH wp AS (
     FROM relation WHERE sourceType = 'product' AND targetType = 'organization' AND source % {N} = {K}
     GROUP BY source
 )
-SELECT w.id::VARCHAR AS id, hm_clean(w.title) AS title,                                   -- D27: entities (x2), whitelisted tags, whitespace
+SELECT w.id::VARCHAR AS id, hm_clean(w.title) AS title,                                   -- entities, whitelisted tags, whitespace
        list_transform(w.authors[1:20], lambda a: hm_dec(a.fullName)) AS authors, len(coalesce(w.authors, []))::INTEGER AS author_count,
        w.publicationDate AS publication_date, hm_year(w.publicationDate) AS year,
        hm_clean(w.publisher) AS publisher, hm_clean(w.container.name) AS container_name, w.openAccessColor AS open_access_color,

@@ -1,10 +1,11 @@
 -- organisations index docs: every organization column (names text-cleaned) + rollups from projects / works.
--- D19: name_key for duplicate institutions. D26: region 'Unknown', rorTypes ['unknown'] buckets. D33: rank_* fields (rank_feature, must be > 0 -> NULL).
+-- name_key groups duplicate institutions. region 'Unknown' and rorTypes ['unknown'] keep organisations without a value filterable.
+-- rank_* are rank_feature fields, which must be > 0: 0 -> NULL.
 COPY (
 WITH pc AS (
     SELECT po.oid, count(*)::INTEGER AS project_count,
            (count(*) FILTER (p.is_ch))::INTEGER AS dch_project_count,
-           sum(sh.funded_eur_per_org) AS total_funding_eur         -- D13 equal split; EUR via ECB table; junk rows > 1e9 EUR already NULL
+           sum(sh.funded_eur_per_org) AS total_funding_eur         -- equal split; EUR via ECB table; junk rows > 1e9 EUR already NULL
     FROM po JOIN project p ON p.id = po.pid LEFT JOIN p_share sh ON sh.pid = po.pid
     GROUP BY po.oid
 ), wc AS (

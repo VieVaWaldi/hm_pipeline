@@ -39,7 +39,6 @@ from enrichment.minority_matching.matcher import (
     Group,
     MinorityMatcher,
     Rules,
-    english_words,
     load_groups_from_duckdb,
     load_rules,
 )
@@ -63,9 +62,9 @@ TOP_KEYWORDS = 20
 _matcher: Optional[MinorityMatcher] = None
 
 
-def _init_worker(groups: List[Group], rules: Rules, typo: bool, known_words) -> None:
+def _init_worker(groups: List[Group], rules: Rules) -> None:
     global _matcher
-    _matcher = MinorityMatcher(groups, rules, typo=typo, known_words=known_words)
+    _matcher = MinorityMatcher(groups, rules)
 
 
 def _match_batch(ids: List[int], texts: List[str], with_snippets: bool):
@@ -82,9 +81,9 @@ def _match_batch(ids: List[int], texts: List[str], with_snippets: bool):
             from enrichment.minority_matching.matcher import normalize
 
             for m in matches:
-                norm = normalize(text, lower=not m.strict)
+                norm = normalize(text, lower=False)
                 a, b = max(0, m.start - SNIPPET_CONTEXT), m.end + SNIPPET_CONTEXT
-                snippets.append((m.keyword, doc_id, m.typo, m.strict, norm[a : m.start] + "[[" + norm[m.start : m.end] + "]]" + norm[m.end : b]))
+                snippets.append((m.keyword, doc_id, norm[a : m.start] + "[[" + norm[m.start : m.end] + "]]" + norm[m.end : b]))
     return hits, counts, snippets
 
 
@@ -105,7 +104,6 @@ def run_entity(
     test_rows: Optional[int] = None,
     reset: bool = False,
     allow_untranslated: bool = False,
-    typo: bool = True,
     workers: int = 4,
     batch_size: int = 5_000,
     review: int = 0,
@@ -132,9 +130,9 @@ def run_entity(
         hits, counts, snips = hits_counts_snips
         keyword_counts.update(counts)
         totals["rows_hit"] += len(hits)
-        for kw, doc_id, typo_hit, strict, snippet in snips:
+        for kw, doc_id, snippet in snips:
             if len(samples[kw]) < review:
-                samples[kw].append((kw, doc_id, typo_hit, strict, snippet))
+                samples[kw].append((kw, doc_id, snippet))
         if hits and not dry_run:
             out.write(
                 pa.table(
@@ -149,7 +147,7 @@ def run_entity(
             # batch (duplicate hit rows, harmless: assemble takes DISTINCT) instead of losing hits
             seen.write(pa.table({"id": pa.array(ids, pa.uint64())}))
 
-    with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=(groups, rules, typo, english_words() if typo else ())) as pool:
+    with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=(groups, rules)) as pool:
         batches = text_batches(
             con,
             entity,
@@ -184,7 +182,7 @@ def run_entity(
             path = out.dir / f"review-{shard.index}.csv"
             with open(path, "w", newline="", encoding="utf-8") as f:
                 w = csv.writer(f)
-                w.writerow(["keyword", "id", "typo", "capitalised_only", "snippet", "correct"])
+                w.writerow(["keyword", "id", "snippet", "correct"])
                 for kw, _ in top:
                     for row in samples[kw]:
                         w.writerow([*row, ""])
@@ -204,7 +202,6 @@ def main() -> None:
     parser.add_argument("--minorities-db", default=None, help="minorities_raw duckdb (default: config path_duck)")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=5_000)
-    parser.add_argument("--no-typos", action="store_true", help="exact keywords only (no edit-distance-1 variants)")
     parser.add_argument("--reset", action="store_true", help="discard this shard's existing output first")
     parser.add_argument("--review", type=int, default=0, metavar="N", help="write N snippets per top-20 keyword")
     args = parser.parse_args()
@@ -214,10 +211,9 @@ def main() -> None:
     db = args.minorities_db or get_dumps_paths()["minorities"]["path_duck"]
     groups = load_groups_from_duckdb(Path(db), TERM_OVERRIDES_CSV, TITULAR_OVERRIDES_CSV)
     rules = load_rules()
-    matcher = MinorityMatcher(groups, rules, typo=not args.no_typos)
+    matcher = MinorityMatcher(groups, rules)
     logging.info(
-        f"{len(groups)} groups, {len(matcher.keyword_qids)} keywords ({len(matcher.ambiguous)} capitalised-only, "
-        f"{len(matcher.blocked)} blocked), {matcher.n_patterns:,} patterns"
+        f"{len(groups)} groups, {len(matcher.keyword_qids)} keywords ({len(matcher.ambiguous)} of them only match capitalised)"
     )
     con = open_staging(cfg.db)
     for entity in cfg.entities:
@@ -231,7 +227,6 @@ def main() -> None:
             test_rows=cfg.test_rows,
             reset=args.reset,
             allow_untranslated=args.allow_untranslated,
-            typo=not args.no_typos,
             workers=args.workers,
             batch_size=args.batch_size,
             review=args.review,

@@ -82,7 +82,7 @@ def test_shards_cover_everything_once(staging, tmp_path):
 def test_review_sample_written(staging, tmp_path):
     run(staging, tmp_path, "work", review=5)
     text = (tmp_path / "minorities" / "work" / "review-0.csv").read_text()
-    assert "[[Roma]]" in text and "[[romani]]" in text and text.startswith("keyword,id,typo,capitalised_only,snippet,correct")
+    assert "[[Roma]]" in text and "[[Romani]]" in text and text.startswith("keyword,id,snippet,correct")
 
 
 def test_refuses_untranslated_unless_allowed(staging, tmp_path):

@@ -7,15 +7,17 @@ rule core_v4_assemble_projects:
     output:
         CORE_V4_PATHS["projects"],
     params:
-        variant=CORE_V4_VARIANT,
+        limit_flag="--limit" if CORE_V4_LIMIT else "",
         skip_flag=f"--skip {CORE_V4_ASSEMBLE_SKIP}" if CORE_V4_ASSEMBLE_SKIP else "",
     resources:
-        **CORE_V4_BIG_JOB,
-        runtime=360,
+        slurm_partition=CORE_V4_PARTITION,
+        mem_mb=64000,
+        cpus_per_task=16,
+        runtime=120,
     log:
         str(LOGGING_PATH / f"core_v4_assemble_projects{CORE_V4_SUFFIX}.log"),
     shell:
-        "python -m pipelines.core_v4.assemble --entity project --variant {params.variant} {params.skip_flag} "
+        "python -m pipelines.core_v4.assemble --entity project {params.limit_flag} {params.skip_flag} "
         "--mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"
 
 
@@ -26,15 +28,16 @@ rule core_v4_assemble_works:
     output:
         CORE_V4_PATHS["works"],
     params:
-        variant=CORE_V4_VARIANT,
+        limit_flag="--limit" if CORE_V4_LIMIT else "",
         skip_flag=f"--skip {CORE_V4_ASSEMBLE_SKIP}" if CORE_V4_ASSEMBLE_SKIP else "",
     resources:
+        # 218M works need about 50 GB: 25 GB for the side outputs and 25 GB for rows that wait to be written.
         **CORE_V4_BIG_JOB,
         runtime=720,
     log:
         str(LOGGING_PATH / f"core_v4_assemble_works{CORE_V4_SUFFIX}.log"),
     shell:
-        "python -m pipelines.core_v4.assemble --entity work --variant {params.variant} {params.skip_flag} "
+        "python -m pipelines.core_v4.assemble --entity work {params.limit_flag} {params.skip_flag} "
         "--mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"
 
 
@@ -46,13 +49,13 @@ rule core_v4_assemble_works_base:
     output:
         CORE_V4_PATHS["works_base"],
     params:
-        variant=CORE_V4_VARIANT,
-        skip="nllb,topics,theme,dch,minorities,pillars",
+        limit_flag="--limit" if CORE_V4_LIMIT else "",
+        skip="language,topics,dch",
     resources:
         **CORE_V4_BIG_JOB,
         runtime=720,
     log:
         str(LOGGING_PATH / f"core_v4_assemble_works_base{CORE_V4_SUFFIX}.log"),
     shell:
-        "python -m pipelines.core_v4.assemble --entity work --variant {params.variant} --skip {params.skip} "
+        "python -m pipelines.core_v4.assemble --entity work {params.limit_flag} --skip {params.skip} "
         "--out {output} --mem-mb {resources.mem_mb} --threads {resources.cpus_per_task} &> {log}"

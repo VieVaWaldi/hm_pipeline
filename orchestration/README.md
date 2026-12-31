@@ -65,22 +65,40 @@ flowchart TD
     openaire[OpenAIRE] --> transformation
     ror[ROR] --> transformation
     cordis[Cordis] --> transformation
-    transformation[transformation: merge the sources] --> nllb[nllb: translate to English]
-    transformation --> regions[regions, geolocation: organizations only]
-    nllb --> topics --> theme
-    nllb --> minorities
-    nllb --> pillars
-    nllb --> dch
-    theme --> assemble
-    minorities --> assemble
-    pillars --> assemble
-    dch --> assemble
-    regions --> assemble
-    assemble --> projects[(projects duckdb)]
-    assemble --> works[(works duckdb)]
+    transformation[transformation: merge the sources] --> nllb
+    transformation --> regions
+    transformation --> language
+
+    subgraph for_projects [projects and organizations]
+        nllb[nllb: translate to English] --> topics --> theme
+        nllb --> minorities
+        nllb --> pillars
+        nllb --> dch
+        regions[regions, geolocation]
+    end
+
+    subgraph for_works [works]
+        language[language: detect it] --> english_works[english_works: write the English texts to 60 files]
+        english_works --> works_topics[topics]
+        english_works --> works_dch[dch]
+    end
+
+    theme --> assemble_projects
+    minorities --> assemble_projects
+    pillars --> assemble_projects
+    dch --> assemble_projects
+    regions --> assemble_projects
+    language --> assemble_works
+    works_topics --> assemble_works
+    works_dch --> assemble_works
+    assemble_projects --> projects[(projects duckdb)]
+    assemble_works --> works[(works duckdb)]
 ```
 
-* Projects and works go through the same steps, projects first.
+* Projects are translated to English first and get all enrichments.
+* Works are not translated. They get a language, and only the English ones get topics and a dch classification.
+* Projects and works don't wait for each other. Only the topics model is shared, it is built from the projects.
+* What assemble does: [READ_ASSEMBLE.md](../src/pipelines/core_v4/READ_ASSEMBLE.md).
 * Enrichments run in parallel shards and write parquet files. When all shards of one are done, it gets a `_SUCCESS` file.
 
 The exact graph of all rules, as Snakemake sees it:
@@ -99,8 +117,7 @@ Added as `--config key=value key=value`. The full list is in [common.smk](rules/
 | `skip=nllb,dch` | leaves out these GPU enrichments |
 | `geolocation_max_requests=20000` | turns geolocation on, with this Mapbox budget. It costs money, so it is off by default. |
 
-With `limit` it is normal to end up with no works: works without a link to a project or organization are dropped, and the sample
-is not linked. @ToDo: This ll change after the refactor
+With `limit` the relations and citations are empty, because the sampled rows are not linked to each other.
 
 ### Run something again
 

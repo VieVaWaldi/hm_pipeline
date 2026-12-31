@@ -27,6 +27,6 @@ CORE_V4_PATHS = {
 # Slurm starts the job on whichever of these has a fitting node first.
 CORE_V4_PARTITION = "fat,standard,long"
 
-# For the transformation and assemble. Each rule adds its runtime in minutes: keep it short,
+# For the transformation and the works files. Each rule adds its runtime in minutes: keep it short,
 # because a 72 h request waited over an hour in the queue while short ones fill gaps.
 CORE_V4_BIG_JOB = dict(slurm_partition=CORE_V4_PARTITION, mem_mb=200000, cpus_per_task=32)

@@ -1,8 +1,9 @@
 rule core_v4_pillars:
+    wildcard_constraints:
+        entity="project",
     input:
         CORE_V4_PATHS["staging"],
         _core_v4_after_nllb,
-        _core_v4_works_after_projects,
     output:
         temp(_core_v4_sentinel("pillars")),
     params:
@@ -10,7 +11,7 @@ rule core_v4_pillars:
         untranslated=CORE_V4_UNTRANSLATED_FLAG,
     resources:
         slurm_partition=CORE_V4_PARTITION,
-        mem_mb=_core_v4_mem_mb(96000),
+        mem_mb=96000,
         runtime=720,
         cpus_per_task=4,
     log:

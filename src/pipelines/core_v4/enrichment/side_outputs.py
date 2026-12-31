@@ -36,6 +36,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from common.database.duck.utils import sql_str
 from pipelines.core_v4.enrichment.fingerprint import Stamp
 
 SUCCESS_FILE = "_SUCCESS"
@@ -127,10 +128,6 @@ SCHEMAS = {
 
 # The pillars bitmask, lowest bit first.
 PILLARS = ["inclusive", "sustainable", "resilient", "innovative", "global"]
-
-
-def _sql_str(value: Union[str, Path]) -> str:
-    return "'" + str(value).replace("'", "''") + "'"
 
 
 class SideOutput:
@@ -257,7 +254,7 @@ class SideOutput:
         """SELECT over every part (union_by_name), or an empty relation with the schema when there are none."""
         if not self.parts():
             return self._empty_sql()
-        return f"SELECT * FROM read_parquet({_sql_str(self.glob)}, union_by_name=true)"
+        return f"SELECT * FROM read_parquet({sql_str(self.glob)}, union_by_name=true)"
 
     def read_all(self, con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyRelation:
         return con.sql(self.read_all_sql())
@@ -268,7 +265,7 @@ class SideOutput:
         if not self.parts():
             return f"SELECT NULL::UBIGINT AS {id_col} WHERE false"
         where = f" WHERE {self.shard.sql(id_col)}" if self.shard.sql(id_col) else ""
-        return f"SELECT DISTINCT {id_col} FROM read_parquet({_sql_str(self.glob)}, union_by_name=true){where}"
+        return f"SELECT DISTINCT {id_col} FROM read_parquet({sql_str(self.glob)}, union_by_name=true){where}"
 
     def done_ids(self, con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyRelation:
         """The done-ids relation; anti-join with `rel.set_alias("d")` or use done_ids_sql()."""

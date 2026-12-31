@@ -1,9 +1,10 @@
 rule core_v4_nllb:
     # Compute nodes have no internet. Download the model once on the login node:
     #   uv run python -m enrichment.nllb_translator.download
+    wildcard_constraints:
+        entity="project",
     input:
         CORE_V4_PATHS["staging"],
-        _core_v4_works_after_projects,
     output:
         temp(_core_v4_sentinel("nllb")),
     params:

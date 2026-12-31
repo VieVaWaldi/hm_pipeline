@@ -19,5 +19,5 @@ Finds the minority groups of `minorities_raw` (from Wikidata, see `sources/dumps
 uv run python -m pipelines.core_v4.enrichment.minorities --entity project --limit --review 20
 ```
 
-This also writes `review-<shard>.csv` next to the results, with snippets for the most frequent keywords. Fill in its column `correct` by hand.
-The log shows how many rows each of these keywords hit.
+This also writes `review-<shard>.csv` next to the results, with up to 20 snippets per keyword. Fill in its column `correct` by hand.
+The log shows the most frequent keywords.

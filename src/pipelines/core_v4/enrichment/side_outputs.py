@@ -18,8 +18,8 @@ Sharding: `Shard.sql("id")` is a predicate that splits ids into N disjoint sets,
 so shards can run in parallel on separate nodes.
 
 Sparse outputs (theme, minorities, pillars) only hold rows that matched, so
-their own ids cannot say what was processed. Either recompute them wholesale
-(pure SQL/CPU, cheap) or write a companion `<name>/seen` output.
+their own ids cannot say what was processed. They are cheap and never resume:
+every run starts with `begin(reset=True)`.
 
 Every marker file holds the staging stamp (fingerprint.py) it was computed against.
 """

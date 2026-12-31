@@ -55,8 +55,7 @@ all N shards have finished). Reading: `read_all(con)` / `read_all_sql()` (empty 
 schema when there are no parts), `done_ids_sql()` for resume anti-joins.
 
 **Sparse outputs** (theme, minorities, pillars) only contain matched rows, so their own ids do not
-say what was processed. Recompute them wholesale (pure SQL/CPU, cheap) or write a companion
-`<name>/seen` output and resume from that.
+say what was processed. They are cheap and never resume: every run starts with `begin(reset=True)`.
 
 ## Reading rules
 

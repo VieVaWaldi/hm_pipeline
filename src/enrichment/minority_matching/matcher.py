@@ -93,9 +93,9 @@ class MinorityMatcher:
             for keyword in {normalize(k) for k in [g.name, *g.keywords] if k} - rules.blocklist - {""}:
                 qids.setdefault(keyword, set()).add(g.qid)
         self.keyword_qids: Dict[str, Tuple[str, ...]] = {k: tuple(sorted(v)) for k, v in qids.items()}
-        self.ambiguous = {k for k in qids if len(k) <= MAX_AMBIGUOUS_LEN and k not in rules.always_match}
-        self._any_case = _automaton({k: (k, v) for k, v in self.keyword_qids.items() if k not in self.ambiguous})
-        self._capitalised = _automaton({k[0].upper() + k[1:]: (k, self.keyword_qids[k]) for k in self.ambiguous})
+        ambiguous = {k for k in qids if len(k) <= MAX_AMBIGUOUS_LEN and k not in rules.always_match}
+        self._any_case = _automaton({k: (k, v) for k, v in self.keyword_qids.items() if k not in ambiguous})
+        self._capitalised = _automaton({k[0].upper() + k[1:]: (k, self.keyword_qids[k]) for k in ambiguous})
 
     def find(self, text: str) -> List[Match]:
         cased = normalize(text or "", lower=False)

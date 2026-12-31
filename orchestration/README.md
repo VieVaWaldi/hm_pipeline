@@ -136,13 +136,14 @@ With `limit` the relations and citations are empty, because the sampled rows are
 
 Enrichments then only process rows they have not done yet.
 
-**An enrichment from scratch:** delete its old results first. For `nllb` and `minorities` also delete `<name>/seen/<entity>`,
+**An enrichment from scratch:** delete its old results first. For `nllb` also delete `nllb/seen/<entity>`,
 otherwise each shard deletes its own part of it while other shards may be reading, which can crash them.
+`theme`, `minorities` and `pillars` always start over, so there is nothing to delete.
 The path after `--forcerun` has to be absolute.
 
 ```bash
-rm -r data/enrichment/core_v4/pillars/project
-... core_v4 --forcerun $PWD/data/enrichment/core_v4/pillars/project/_SUCCESS
+rm -r data/enrichment/core_v4/dch/project
+... core_v4 --forcerun $PWD/data/enrichment/core_v4/dch/project/_SUCCESS
 ```
 
 On Draco `data/` is under `/work/lu72hip` instead of the repo.

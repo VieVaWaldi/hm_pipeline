@@ -389,23 +389,33 @@ def test_rebuild_replaces_the_output_and_never_touches_staging(tmp_path, staging
 
 
 # ---- cli -----------------------------------------------------------------------------------
-def test_cli_with_explicit_paths(tmp_path, staging, enrich, oa_topics):
-    out = tmp_path / "cli_works.duckdb"
-    asm.main([
-        "--entity", "work", "--staging-db", str(staging), "--enrichment-dir", str(enrich), "--out", str(out),
-        "--skip", "nllb, topics", "--mem-mb", str(MEM), "--threads", "2",
-    ])
-    assert rows(out, "SELECT count(*), count(pred) FROM work") == [(4, 1)]
-    assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
+@pytest.fixture
+def config(tmp_path, staging, enrich, monkeypatch):
+    """Points the config at the fake files. The full run has no enrichments, only the limit run does."""
+    def config_paths(limit):
+        return {
+            "path_duck_staging": str(staging),
+            "path_enrichment_dir": str(enrich if limit else tmp_path / "none"),
+            "path_duck_projects": str(tmp_path / "projects.duckdb"),
+            "path_duck_works": str(tmp_path / "works.duckdb"),
+        }
+
+    monkeypatch.setattr(asm, "config_paths", config_paths)
 
 
-def test_cli_missing_success_exits_with_message(tmp_path, staging, oa_topics):
+def test_cli_writes_to_the_config_path_or_to_out(tmp_path, config):
+    args = ["--entity", "work", "--limit", "--skip", "nllb, topics", "--mem-mb", str(MEM), "--threads", "2"]
+    asm.main(args)
+    asm.main([*args, "--out", str(tmp_path / "other.duckdb")])
+    for out in (tmp_path / "works.duckdb", tmp_path / "other.duckdb"):
+        assert rows(out, "SELECT count(*), count(pred) FROM work") == [(4, 1)]
+        assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
+
+
+def test_cli_missing_success_exits_with_message(tmp_path, config):
     with pytest.raises(SystemExit, match="_SUCCESS"):
-        asm.main([
-            "--entity", "project", "--staging-db", str(staging), "--enrichment-dir", str(tmp_path / "none"),
-            "--out", str(tmp_path / "o.duckdb"), "--oa-topics-db", str(oa_topics), "--mem-mb", str(MEM),
-        ])
-    assert not (tmp_path / "o.duckdb").exists()
+        asm.main(["--entity", "project", "--mem-mb", str(MEM)])
+    assert not (tmp_path / "projects.duckdb").exists()
 
 
 # ---- staging fingerprint -------------------------------------------------------------------

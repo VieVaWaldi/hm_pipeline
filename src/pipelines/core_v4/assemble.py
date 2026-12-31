@@ -21,14 +21,13 @@ import duckdb
 import psutil
 
 from common.config.dumps import get_dumps_paths
-from common.config.pipelines import get_pipeline_paths
 from common.database.duck.resources import DUCKDB_MEM_HEADROOM_MB, add_resource_args
 from common.database.duck.utils import fetch_value, sql_str
 from common.log.logger import setup_logging
 from enrichment.nllb_translator.language_id import ENGLISH
 from enrichment.topic_modelling.schema import CREATE_TOPIC_SQL
 from pipelines.core_v4.enrichment import fingerprint
-from pipelines.core_v4.enrichment.cli import resolve
+from pipelines.core_v4.enrichment.cli import config_paths
 from pipelines.core_v4.enrichment.side_outputs import SideOutput
 
 FILE_ENRICHMENTS = {
@@ -320,10 +319,10 @@ def _discard(*paths: Path) -> None:
 
 
 @contextmanager
-def _new_database(out: Path, mem_mb: int, threads: int, tmp_dir: Optional[Union[str, Path]]) -> Iterator[duckdb.DuckDBPyConnection]:
+def _new_database(out: Path, mem_mb: int, threads: int) -> Iterator[duckdb.DuckDBPyConnection]:
     """Connection to `<out>.tmp`, which replaces `out` only when the block succeeds."""
     tmp, tmp_wal = out.with_name(out.name + ".tmp"), out.with_name(out.name + ".tmp.wal")
-    spill = Path(tmp_dir) if tmp_dir else out.with_name(out.name + ".spill")
+    spill = out.with_name(out.name + ".spill")
     out.parent.mkdir(parents=True, exist_ok=True)
     _discard(tmp, tmp_wal, spill)  # leftovers of a killed run
     spill.mkdir(parents=True)
@@ -351,7 +350,7 @@ def _check_arguments(entity: str, staging_db: Path, skip: Iterable[str]) -> None
 def _find_oa_topics_db(oa_topics_db: Optional[Union[str, Path]]) -> Path:
     path = Path(oa_topics_db or get_dumps_paths()["oa_topics"]["path_duck"])
     if not path.exists():
-        raise AssembleError(f"oa_topics_raw duckdb not found: {path} (--oa-topics-db)")
+        raise AssembleError(f"oa_topics_raw duckdb not found: {path}")
     return path
 
 
@@ -390,7 +389,6 @@ def assemble(
     mem_mb: int = 200_000,
     threads: int = 4,
     oa_topics_db: Optional[Union[str, Path]] = None,
-    tmp_dir: Optional[Union[str, Path]] = None,
 ) -> Stats:
     """Builds the gold duckdb for `entity` ('project' or 'work') at `out`. Returns the logged stats."""
     start = time.time()
@@ -405,7 +403,7 @@ def assemble(
     )
     sides = _Sides(enrichment_dir, entity, skip)
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    with _new_database(out, mem_mb, threads, tmp_dir) as con:
+    with _new_database(out, mem_mb, threads) as con:
         con.execute(f"ATTACH {sql_str(staging_db)} AS stg (READ_ONLY)")
         check_current(con, enrichment_dir, entity, skip)
         if entity == "project":
@@ -421,34 +419,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Assemble the core_v4 gold duckdb (projects or works) from staging + side outputs.")
     parser.add_argument("--entity", choices=["project", "work"], required=True)
     parser.add_argument("--limit", action="store_true", help="use the core_v4_limit paths (dev sample)")
-    parser.add_argument("--staging-db", default=None, help="staging duckdb, read-only (default: config path_duck_staging)")
-    parser.add_argument("--enrichment-dir", default=None, help="side-output root (default: config path_enrichment_dir)")
     parser.add_argument("--out", default=None, help="gold duckdb to write (default: config path_duck_projects / path_duck_works)")
     parser.add_argument("--skip", default="", help=f"comma-separated side outputs to leave out (defaults stay): {', '.join(SKIPPABLE)}")
-    parser.add_argument("--oa-topics-db", default=None, help="oa_topics_raw duckdb (default: config oa_topics path_duck)")
-    parser.add_argument("--tmp-dir", default=None, help="DuckDB spill directory (default: <out>.spill, removed at the end)")
     add_resource_args(parser, default_threads=psutil.cpu_count(logical=False) or 1)
     return parser
-
-
-def resolve_paths(args: argparse.Namespace) -> tuple:
-    """(staging_db, enrichment_dir, out) from the flags, falling back to the config."""
-    staging_db, enrichment_dir, out = args.staging_db, args.enrichment_dir, args.out
-    if not (staging_db and enrichment_dir and out):
-        r = resolve(
-            argparse.Namespace(
-                db=args.staging_db, limit=args.limit, enrichment_dir=args.enrichment_dir, shard="0/1",
-                test=None, entity=args.entity,
-            )
-        )
-        staging_db, enrichment_dir = r.db, r.enrichment_dir
-        if not out:
-            suffix = "_limit" if args.limit else ""
-            block, key = f"core_v4{suffix}", f"path_duck_{args.entity}s{suffix}"
-            out = get_pipeline_paths()[block].get(key)
-            if not out:
-                raise AssembleError(f"no --out given and config/pipelines.yaml {block} has no {key}")
-    return staging_db, enrichment_dir, out
 
 
 def _split_names(value: str) -> List[str]:
@@ -458,13 +432,12 @@ def _split_names(value: str) -> List[str]:
 def main(argv: Optional[Sequence[str]] = None) -> None:
     args = build_parser().parse_args(argv)
     setup_logging("core_v4", "assemble")
+    paths = config_paths(args.limit)
     try:
-        staging_db, enrichment_dir, out = resolve_paths(args)
         assemble(
-            args.entity, staging_db, enrichment_dir, out,
+            args.entity, paths["path_duck_staging"], paths["path_enrichment_dir"], args.out or paths[f"path_duck_{args.entity}s"],
             skip=_split_names(args.skip),
             mem_mb=args.mem_mb, threads=args.threads,
-            oa_topics_db=args.oa_topics_db, tmp_dir=args.tmp_dir,
         )
     except AssembleError as e:
         raise SystemExit(f"assemble: {e}") from None

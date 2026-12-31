@@ -15,7 +15,7 @@ from pathlib import Path
 import duckdb
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
-DEFAULT_DB = "/work/lu72hip/data/duckdb/core/core_v4_works_base.duckdb" # ToDo Use the config
+DEFAULT_DB = "/work/lu72hip/data/duckdb/core/core_v4_works.duckdb" # ToDo Use the config
 
 # concept -> regex on the normalised venue name. Word starts (\b) keep e.g. 'agricultural' out of 'cultural'.
 INCLUDE = {

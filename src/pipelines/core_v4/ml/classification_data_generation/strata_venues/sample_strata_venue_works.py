@@ -20,7 +20,7 @@ import duckdb
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 # ToDo Use the config
-DEFAULT_DB = "/work/lu72hip/data/duckdb/core/core_v4_works_base.duckdb"
+DEFAULT_DB = "/work/lu72hip/data/duckdb/core/core_v4_works.duckdb"
 
 # most to least specific to DCH
 CONCEPT_PRIORITY = [

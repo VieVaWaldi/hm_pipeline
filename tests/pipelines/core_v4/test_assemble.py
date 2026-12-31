@@ -347,8 +347,7 @@ def test_unknown_skip_name(tmp_path, staging, enrich, oa_topics):
 
 
 def test_skip_every_enrichment_of_works(tmp_path, staging, enrich, oa_topics):
-    """What core_v4_assemble_works_base builds."""
-    full, out = tmp_path / "full.duckdb", tmp_path / "works_base.duckdb"
+    full, out = tmp_path / "full.duckdb", tmp_path / "skipped.duckdb"
     run("work", staging, enrich, oa_topics, full)
     run("work", staging, tmp_path / "empty_enrich", oa_topics, out, skip=["language", "topics", "dch", "minorities"])
     for table in ("work", "relation", "citation", "relation_topic"):

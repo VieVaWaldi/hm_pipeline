@@ -33,7 +33,7 @@ All columns of the staging are kept.
 | project | `title`, `summary`: replaced by the English translation if there is one | the original |
 | project | `is_translated`: true if any field was translated | false |
 | project, work | `is_dch`, `pred`: cultural heritage or not, and how sure the classifier is (0 to 1) | NULL: not classified |
-| project | `minority_qid`: list of Wikidata ids | `[]` |
+| project, work | `minority_qid`: list of Wikidata ids | `[]` |
 | project | `pillars`: bitmask, lowest bit first: inclusive, sustainable, resilient, innovative, global | 0 |
 | project | `theme` | NULL |
 | work | `language_detected`, `language_confidence`: from title and description, for example `eng_Latn`. `language` is OpenAIRE's own label. | NULL |
@@ -41,3 +41,4 @@ All columns of the staging are kept.
 | organization | `geolocation`, `geolocation_source`: from Mapbox, only where the staging has none | as in the staging |
 
 Only English works are classified and have topics.
+Other works were never checked for minorities and also have `[]`.

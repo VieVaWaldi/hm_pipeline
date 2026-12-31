@@ -8,7 +8,7 @@ from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 from pipelines.core_v4.enrichment.text_sources import open_staging
 
 # Outputs written next to the main one. Assemble checks their marker too.
-COMPANIONS = {"nllb": ["nllb/seen"], "minorities": ["minorities/seen"]}
+COMPANIONS = {"nllb": ["nllb/seen"]}
 
 
 def write_success(staging, enrichment_dir, name, entity, shard_count):

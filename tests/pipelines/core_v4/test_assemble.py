@@ -114,6 +114,7 @@ def enrich(tmp_path):
     side(root, "dch", "project", [{"id": p1, "is_dch": True, "pred": 0.95}, {"id": p2, "is_dch": False, "pred": 0.1}])
     side(root, "dch", "work", [{"id": w2, "is_dch": True, "pred": 0.8}])
     side(root, "minorities", "project", [{"id": p2, "minority_qid": ["Q1", "Q2"]}])
+    side(root, "minorities", "work", [{"id": w2, "minority_qid": ["Q1"]}])
     side(root, "pillars", "project", [{"id": p1, "pillars": 0b10101}])
     side(root, "geolocation", "organization", [
         {"id": org_id(1), "lat": 50.0, "lon": 60.0, "geolocation_source": "mapbox"},  # staging has coordinates: ignored
@@ -240,22 +241,23 @@ def test_work_columns(tmp_path, staging, enrich, oa_topics):
     stats = run("work", staging, enrich, oa_topics, out)
     q = "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'work' ORDER BY ordinal_position"
     assert rows(out, q) == rows(staging, q) + [
-        ("language_detected", "VARCHAR"), ("language_confidence", "FLOAT"), ("is_dch", "BOOLEAN"), ("pred", "FLOAT")
+        ("language_detected", "VARCHAR"), ("language_confidence", "FLOAT"), ("is_dch", "BOOLEAN"), ("pred", "FLOAT"),
+        ("minority_qid", "VARCHAR[]"),
     ]
-    got = {r[0]: r[1:] for r in rows(out, "SELECT openaireId, language_detected, language_confidence, is_dch, pred FROM work")}
+    got = {r[0]: r[1:] for r in rows(out, "SELECT openaireId, language_detected, language_confidence, is_dch, pred, minority_qid FROM work")}
     assert got == {
-        "w1": ("eng_Latn", pytest.approx(0.9), None, None),  # English, but not classified
-        "w2": ("eng_Latn", pytest.approx(0.8), True, pytest.approx(0.8)),
-        "w3": ("deu_Latn", pytest.approx(0.7), None, None),
-        "w4": (None, 0.0, None, None),
+        "w1": ("eng_Latn", pytest.approx(0.9), None, None, []),  # English, but not classified
+        "w2": ("eng_Latn", pytest.approx(0.8), True, pytest.approx(0.8), ["Q1"]),
+        "w3": ("deu_Latn", pytest.approx(0.7), None, None, []),
+        "w4": (None, 0.0, None, None, []),
     }
-    assert stats["work"] == {"rows": 4, "english": 2, "dch": 1, "is_dch": 1}
+    assert stats["work"] == {"rows": 4, "english": 2, "dch": 1, "is_dch": 1, "minorities": 1}
 
 
 def test_staging_columns_of_works_are_unchanged(tmp_path, staging, enrich, oa_topics):
     out = tmp_path / "works.duckdb"
     run("work", staging, enrich, oa_topics, out)
-    added = "language_detected, language_confidence, is_dch, pred"
+    added = "language_detected, language_confidence, is_dch, pred, minority_qid"
     assert rows(out, f"SELECT * EXCLUDE ({added}) FROM work ORDER BY id") == rows(staging, "SELECT * FROM work ORDER BY id")
 
 
@@ -287,6 +289,7 @@ def test_duplicate_side_output_rows_do_not_multiply_works(tmp_path, staging, enr
     side(enrich, "language", "work", [{"id": work_id(1), "language": "eng_Latn", "confidence": 0.9}])
     side(enrich, "dch", "work", [{"id": work_id(2), "is_dch": True, "pred": 0.8}])
     side(enrich, "topics", "work", [{"id": work_id(1), "topic_id": 10001, "score": 0.7}])
+    side(enrich, "minorities", "work", [{"id": work_id(2), "minority_qid": ["Q1"]}])
     out = tmp_path / "works.duckdb"
     run("work", staging, enrich, oa_topics, out)
     assert rows(out, "SELECT count(*), count(DISTINCT id) FROM work") == [(4, 4)]
@@ -347,11 +350,19 @@ def test_skip_every_enrichment_of_works(tmp_path, staging, enrich, oa_topics):
     """What core_v4_assemble_works_base builds."""
     full, out = tmp_path / "full.duckdb", tmp_path / "works_base.duckdb"
     run("work", staging, enrich, oa_topics, full)
-    run("work", staging, tmp_path / "empty_enrich", oa_topics, out, skip=["language", "topics", "dch"])
+    run("work", staging, tmp_path / "empty_enrich", oa_topics, out, skip=["language", "topics", "dch", "minorities"])
     for table in ("work", "relation", "citation", "relation_topic"):
         assert rows(out, f"DESCRIBE {table}") == rows(full, f"DESCRIBE {table}")
-    assert rows(out, "SELECT count(*), count(language_detected), count(language_confidence), count(is_dch), count(pred) FROM work") == [(4, 0, 0, 0, 0)]
+    assert rows(out, "SELECT count(*), count(language_detected), count(language_confidence), count(is_dch), count(pred), sum(len(minority_qid)) FROM work") == [(4, 0, 0, 0, 0, 0)]
     assert rows(out, "SELECT count(*) FROM relation_topic") == [(0,)]
+
+
+def test_skip_only_minorities_of_works(tmp_path, staging, enrich, oa_topics):
+    (enrich / "minorities" / "work" / "_SUCCESS").unlink()
+    out = tmp_path / "works.duckdb"
+    run("work", staging, enrich, oa_topics, out, skip=["minorities"])
+    assert rows(out, "SELECT DISTINCT minority_qid FROM work") == [([],)]
+    assert rows(out, "SELECT count(is_dch) FROM work") == [(1,)]
 
 
 # ---- atomic output -------------------------------------------------------------------------

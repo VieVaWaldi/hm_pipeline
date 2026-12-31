@@ -36,7 +36,7 @@ FILE_ENRICHMENTS = {
         ("geolocation", "organization"),
         ("regions", "organization"),
     ],
-    "work": [(name, "work") for name in ["language", "topics", "dch"]],
+    "work": [(name, "work") for name in ["language", "topics", "dch", "minorities"]],
 }
 SKIPPABLE = list(dict.fromkeys(name for enrichments in FILE_ENRICHMENTS.values() for name, _ in enrichments))
 
@@ -143,10 +143,12 @@ def build_work(con: duckdb.DuckDBPyConnection, sides: _Sides) -> None:
     con.execute(
         f"""
         CREATE TABLE work AS
-        SELECT e.*, l.language AS language_detected, l.confidence AS language_confidence, d.is_dch, d.pred
+        SELECT e.*, l.language AS language_detected, l.confidence AS language_confidence, d.is_dch, d.pred,
+            COALESCE(m.minority_qid, []) AS minority_qid
         FROM stg.work e
         LEFT JOIN {_one_per_id(sides, 'language')} l ON l.id = e.id
         LEFT JOIN {_one_per_id(sides, 'dch')} d ON d.id = e.id
+        LEFT JOIN {_one_per_id(sides, 'minorities')} m ON m.id = e.id
         """
     )
 
@@ -257,12 +259,14 @@ def log_project_stats(con: duckdb.DuckDBPyConnection) -> Dict[str, int]:
 
 def log_work_stats(con: duckdb.DuckDBPyConnection) -> Dict[str, int]:
     row = con.execute(
-        f"SELECT count(*), count(*) FILTER (WHERE language_detected = '{ENGLISH}'), count(pred), count(*) FILTER (WHERE is_dch) FROM work"
+        f"SELECT count(*), count(*) FILTER (WHERE language_detected = '{ENGLISH}'), count(pred), count(*) FILTER (WHERE is_dch), "
+        "count(*) FILTER (WHERE len(minority_qid) > 0) FROM work"
     ).fetchone()
-    stats = dict(zip(["rows", "english", "dch", "is_dch"], row))
+    stats = dict(zip(["rows", "english", "dch", "is_dch", "minorities"], row))
     logging.info(
         f"work: {stats['rows']:,} rows | English {_pct(stats['english'], stats['rows'])} | "
-        f"dch {_pct(stats['dch'], stats['english'])} of the English works (is_dch {stats['is_dch']:,})"
+        f"dch {_pct(stats['dch'], stats['english'])} of the English works (is_dch {stats['is_dch']:,}) | "
+        f"minorities {_pct(stats['minorities'], stats['english'])} of the English works"
     )
     return stats
 

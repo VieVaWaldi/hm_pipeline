@@ -1,5 +1,5 @@
 rule core_v4_english_works:
-    # Copies the English texts out of the staging, so that no dch or topics job has to read it.
+    # Copies the English texts out of the staging, so that no dch, topics or minorities job has to read it.
     input:
         CORE_V4_PATHS["staging"],
         _core_v4_success("language", "work"),

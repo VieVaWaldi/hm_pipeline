@@ -47,7 +47,7 @@ rule core_v4_assemble_works_base:
     output:
         CORE_V4_PATHS["works_base"],
     params:
-        skip="language,topics,dch",
+        skip=",".join(CORE_V4_ENRICHMENTS["work"]),
     resources:
         **CORE_V4_BIG_JOB,
         runtime=720,

@@ -47,7 +47,7 @@ Details: the docstring of `transformation.py`, `READ_ASSEMBLE.md`, `enrichment/R
 | Coordinates | Free tiers in order: ROR → Cordis → core_v2 legacy files (PIC, then name + country), each only where still NULL. `geolocation` = `[lat, lng]`; `geolocation_source` = ror / cordis / core_v2 / mapbox / mapbox_temporary. |
 | NLLB | fastText language ID on the text (the `language` label is ignored: 33% are `und`); only non-English is translated (~20% of works). nllb-200 1.3B distilled, CTranslate2 float16, beam 1: ~37 A100-hours for 50M works, 10 GB VRAM. Translations live in side files; assemble overwrites the original text and sets `is_translated`. Projects first, then works tier 0, then tier 1. |
 | Topics / theme | TF-IDF (optimised: batched sparse product, worker pool); theme (Economy / Tourism) from the best topic above `--min-score` (0.1 provisional, tune on real data). |
-| Minorities | Aho-Corasick over normalised text; typo variants only for keywords ≥ 8 chars and never a common English word; blocklist for short ambiguous keywords. Prod uses the 278-group set, local dev has 312. |
+| Minorities | Aho-Corasick over normalised text; exact whole words, no typo tolerance; blocklist for ambiguous keywords. Prod uses the 278-group set, local dev has 312. |
 | Pillars | 5-bit `UTINYINT` mask (inclusive, sustainable, resilient, innovative, global), whole-word stems in SQL. Check the per-pillar match rates on prod. |
 | DCH | Chunked streaming reads, results in side files (the BERT model is English-only, hence after NLLB). |
 | Regions | Static country → region table (five European regions plus outside Europe). |

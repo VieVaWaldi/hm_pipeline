@@ -1,92 +1,116 @@
-import json
-import shutil
-
 import duckdb
 import pyarrow as pa
 import pytest
 
-from enrichment.minority_matching.matcher import Group, Rules
-from tests.pipelines.core_v4.staging_fixture import make_staging_fixture, project_id, work_id
-from pipelines.core_v4.enrichment.minorities import SEEN_SCHEMA, run_entity
+from enrichment.minority_matching.matcher import Group, MinorityMatcher
+from tests.pipelines.core_v4.staging_fixture import make_english_works, make_staging_fixture, project_id, work_id
+from pipelines.core_v4.enrichment import minorities
+from pipelines.core_v4.enrichment.fingerprint import staging_stamp
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 
-GROUPS = [Group("Q8060", ["Roma", "Romani", "Romany"], "Romani people"), Group("Q99", ["urban planning"], "Planners")]
-RULES = Rules()
+MATCHER = MinorityMatcher([Group("Q8060", ["Roma", "Romani"], "Romani people"), Group("Q99", ["urban planning"], "Planners")])
 
 
 @pytest.fixture
-def staging(tmp_path):
-    return duckdb.connect(str(make_staging_fixture(tmp_path / "staging.duckdb")), read_only=True)
+def env(tmp_path):
+    con = duckdb.connect(str(make_staging_fixture(tmp_path / "staging.duckdb")), read_only=True)
+    return con, tmp_path / "enrich"
 
 
-def run(staging, edir, entity, **kw):
-    return run_entity(staging, entity, GROUPS, RULES, str(edir), kw.pop("shard", Shard()), allow_untranslated=True, workers=2, batch_size=2, **kw)
+def run_projects(env, **kw):
+    con, edir = env
+    return minorities.run_projects(con, MATCHER, edir, **{"allow_untranslated": True, "workers": 2, **kw})
 
 
-def hits(edir, entity):
-    out = SideOutput(edir, "minorities", entity)
-    return dict(duckdb.sql(f"SELECT id, minority_qid FROM ({out.read_all_sql()})").fetchall())
+def run_works(env, **kw):
+    return minorities.run_works(MATCHER, env[1], workers=2, **kw)
 
 
-def seen_ids(edir, entity):
-    return {r[0] for r in duckdb.sql(SideOutput(edir, "minorities/seen", entity, schema=None).done_ids_sql()).fetchall()}
+def output(env, entity):
+    return SideOutput(env[1], "minorities", entity)
 
 
-def test_writes_sparse_hits_and_seen(staging, tmp_path):
-    result = run(staging, tmp_path, "work")
-    assert hits(tmp_path, "work") == {work_id(2): ["Q8060"]}
-    assert len(seen_ids(tmp_path, "work")) == 3  # work 4 has no text: not processed
-    assert result["rows"] == 3 and result["rows_hit"] == 1
-    assert SideOutput(tmp_path, "minorities", "work").is_complete()
-    counts = json.loads((tmp_path / "minorities" / "work" / "_keyword_counts-0.json").read_text())
-    assert counts == {"roma": 1, "romani": 1}
+def hits(env, entity):
+    return duckdb.sql(output(env, entity).read_all_sql()).fetchall()
 
 
-def test_project_hit_via_name_keyword(staging, tmp_path):
-    run(staging, tmp_path, "project")
-    assert hits(tmp_path, "project") == {project_id(2): ["Q99"]}
+def write_part(env, entity, id_, shard=Shard()):
+    old = pa.table({"id": pa.array([id_], pa.uint64()), "minority_qid": [["Q_OLD"]]})
+    SideOutput(env[1], "minorities", entity, shard).write(old)
 
 
-def test_resume_skips_seen_rows(staging, tmp_path):
-    SideOutput(tmp_path, "minorities", "work").write(pa.table({"id": pa.array([work_id(2)], pa.uint64()), "minority_qid": [["Q8060"]]}))
-    seen = SideOutput(tmp_path, "minorities/seen", "work", schema=SEEN_SCHEMA)
-    seen.write(pa.table({"id": pa.array([work_id(1), work_id(2)], pa.uint64())}))
-    assert run(staging, tmp_path, "work")["rows"] == 1  # only the row not seen yet
-    assert len(seen_ids(tmp_path, "work")) == 3
-    assert hits(tmp_path, "work") == {work_id(2): ["Q8060"]}
-    third = run(staging, tmp_path, "work")
-    assert third["rows"] == 0 and SideOutput(tmp_path, "minorities", "work").is_complete()
+def crashing_batches(*args, **kw):
+    yield pa.record_batch({"id": pa.array([project_id(2)], pa.uint64()), "full_text": ["urban planning"]})
+    raise RuntimeError("crash")
 
 
-def test_deleted_results_are_redone(staging, tmp_path):
-    run(staging, tmp_path, "work")
-    shutil.rmtree(tmp_path / "minorities" / "work")
-    assert run(staging, tmp_path, "work")["rows"] == 3
-    assert hits(tmp_path, "work") == {work_id(2): ["Q8060"]}
+def test_only_projects_with_a_match_are_written(env):
+    assert run_projects(env) == 1
+    assert hits(env, "project") == [(project_id(2), ["Q99"])]
+    assert output(env, "project").stamp() == staging_stamp(env[0], "project")
 
 
-def test_dry_run_writes_nothing(staging, tmp_path):
-    result = run(staging, tmp_path, "work", test_rows=10)
-    assert result["rows_hit"] == 1
-    assert not (tmp_path / "minorities").exists()
+def test_a_run_replaces_all_old_parts_of_its_shard_only(env):
+    for _ in range(2):
+        write_part(env, "project", project_id(1), Shard(0, 2))
+    write_part(env, "project", project_id(3), Shard(1, 2))
+    run_projects(env, shard=Shard(0, 2))
+    assert [id_ for id_, qids in hits(env, "project") if qids == ["Q_OLD"]] == [project_id(3)]
 
 
-def test_shards_cover_everything_once(staging, tmp_path):
-    for i in range(2):
-        run(staging, tmp_path, "work", shard=Shard(i, 2))
-    assert SideOutput(tmp_path, "minorities", "work").is_complete()
-    assert len(seen_ids(tmp_path, "work")) == 3
-    assert hits(tmp_path, "work") == {work_id(2): ["Q8060"]}
+def test_rerun_after_a_crash_gives_the_full_result(env, monkeypatch):
+    run_projects(env)
+    with monkeypatch.context() as m:
+        m.setattr(minorities, "text_batches", crashing_batches)
+        with pytest.raises(RuntimeError, match="crash"):
+            run_projects(env)
+    assert not output(env, "project").is_complete()
+    run_projects(env)
+    assert hits(env, "project") == [(project_id(2), ["Q99"])]
+    assert output(env, "project").is_complete()
 
 
-def test_review_sample_written(staging, tmp_path):
-    run(staging, tmp_path, "work", review=5)
-    text = (tmp_path / "minorities" / "work" / "review-0.csv").read_text()
-    assert "[[Roma]]" in text and "[[romani]]" in text and text.startswith("keyword,id,typo,capitalised_only,snippet,correct")
+def test_project_shards_complete_together(env):
+    assert run_projects(env, shard=Shard(0, 2)) + run_projects(env, shard=Shard(1, 2)) == 1
+    assert output(env, "project").is_complete()
 
 
-def test_refuses_untranslated_unless_allowed(staging, tmp_path):
+def test_more_batches_than_the_queue_holds(env, monkeypatch):
+    monkeypatch.setattr(minorities, "BATCH_ROWS", 1)
+    assert run_projects(env, workers=1) == 1
+
+
+def test_refuses_untranslated_projects_unless_allowed(env):
     from pipelines.core_v4.enrichment.text_sources import NllbNotReadyError
 
     with pytest.raises(NllbNotReadyError):
-        run_entity(staging, "work", GROUPS, RULES, str(tmp_path), Shard(), workers=2)
+        run_projects(env, allow_untranslated=False)
+
+
+def test_works_shards_are_files_and_complete_together(env):
+    make_english_works(*env, files=3)
+    assert sum(run_works(env, shard=Shard(i, 3)) for i in range(3)) == 1
+    assert hits(env, "work") == [(work_id(2), ["Q8060"])]
+    assert output(env, "work").stamp() == staging_stamp(env[0], "work")
+
+
+def test_works_do_not_skip_ids_that_the_output_already_has(env):
+    make_english_works(*env, files=2)
+    write_part(env, "work", work_id(2), Shard(1, 2))
+    assert sum(run_works(env, shard=Shard(i, 2)) for i in range(2)) == 1
+    assert hits(env, "work") == [(work_id(2), ["Q8060"])]
+
+
+def test_dry_run_writes_nothing(env):
+    make_english_works(*env, files=1)
+    assert run_projects(env, test_rows=10, review=5) == 1
+    assert run_works(env, test_rows=10, review=5) == 1
+    assert not (env[1] / "minorities").exists()
+
+
+def test_review_sample(env):
+    make_english_works(*env, files=1)
+    run_works(env, review=5)
+    header, *rows = (env[1] / "minorities" / "work" / "review-0.csv").read_text().splitlines()
+    assert header == "keyword,id,snippet,correct"
+    assert len(rows) == 2 and "[[Romani]]" in rows[0] + rows[1] and "[[Roma]]" in rows[0] + rows[1]

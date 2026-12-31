@@ -410,7 +410,7 @@ def test_cli_missing_success_exits_with_message(tmp_path, staging, oa_topics):
 
 # ---- staging fingerprint -------------------------------------------------------------------
 def rebuild_staging(staging):
-    """A staging rebuild that dropped a project and a work (like a different --limit)."""
+    """A staging rebuild that dropped a project and a work (like another sample size)."""
     con = duckdb.connect(str(staging))
     con.execute("DELETE FROM project WHERE openaireId = 'p3'")
     con.execute("DELETE FROM work WHERE openaireId = 'w4'")
@@ -423,37 +423,11 @@ def test_stale_side_outputs_block_assembly_with_a_clear_message(tmp_path, stagin
     with pytest.raises(AssembleError, match=r"different staging.*dch/project.*computed against 4 ids, staging has 3 ids"):
         run("project", staging, enrich, oa_topics, out)
     assert not out.exists()
-    with pytest.raises(AssembleError, match="--allow-stale"):
+    with pytest.raises(AssembleError, match=r"language/work.*Rerun those enrichments"):
         run("work", staging, enrich, oa_topics, tmp_path / "works.duckdb")
-
-
-def test_allow_stale_lets_named_outputs_through(tmp_path, staging, enrich, oa_topics, caplog):
-    rebuild_staging(staging)
-    out = tmp_path / "projects.duckdb"
-    every = sorted(asm.SKIPPABLE)
-    with pytest.raises(AssembleError, match="different staging"):
-        run("project", staging, enrich, oa_topics, out, allow_stale=[n for n in every if n != "dch"])  # one is still stale
-    with caplog.at_level("WARNING"):
-        run("project", staging, enrich, oa_topics, out, allow_stale=every)
-    assert "STALE side output used" in caplog.text
-    # orphan rows (side outputs of the vanished p3 / of project 99) are dropped by the join, the rest is applied
-    assert rows(out, "SELECT count(*) FROM project") == [(3,)]
-    assert rows(out, "SELECT title FROM project WHERE openaireId = 'p1'") == [("Digital Heritage Platform",)]
-    with pytest.raises(AssembleError, match="unknown --skip / --allow-stale"):
-        run("project", staging, enrich, oa_topics, out, allow_stale=["nope"])
-
-
-def test_allow_stale_nllb_applies_cached_translations_only_to_ids_that_still_exist(tmp_path, staging, enrich, oa_topics):
-    rebuild_staging(staging)  # p3 had a cached translation ("Title only"); it is gone from staging
-    out = tmp_path / "projects.duckdb"
-    others = [n for n in asm.SKIPPABLE if n != "nllb"]
-    run("project", staging, enrich, oa_topics, out, skip=others, allow_stale=["nllb"])
-    assert dict(rows(out, "SELECT openaireId, is_translated FROM project")) == {"p1": True, "p2": False, "p4": False}
-    assert rows(out, "SELECT title FROM project WHERE openaireId = 'p1'") == [("Digital Heritage Platform",)]
 
 
 def test_legacy_success_without_fingerprint_is_stale(tmp_path, staging, enrich, oa_topics):
     side(enrich, "dch", "project", [{"id": project_id(1), "is_dch": True, "pred": 0.9}], stamp=None)  # an older run: empty _SUCCESS
     with pytest.raises(AssembleError, match=r"dch/project: computed against no fingerprint recorded"):
         run("project", staging, enrich, oa_topics, tmp_path / "p.duckdb")
-    run("project", staging, enrich, oa_topics, tmp_path / "p.duckdb", allow_stale=["dch"])

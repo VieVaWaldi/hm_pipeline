@@ -19,12 +19,8 @@ uv run python -m pipelines.core_v4.assemble --entity work --mem-mb 200000 --thre
 uv run python -m pipelines.core_v4.assemble --entity work --limit   # reads and writes the files of a limit run
 ```
 
-It stops when an enrichment is not finished (no `_SUCCESS`) or ran on a different staging. To build anyway:
-
-| option | effect |
-|---|---|
-| `--skip nllb,dch` | does not read these enrichments, their columns get the defaults below |
-| `--allow-stale nllb` | uses results from a different staging, matched by id. A text that changed under the same id keeps its old result. |
+It stops when an enrichment is not finished (no `_SUCCESS`) or ran on a different staging: rerun the enrichment.
+`--skip nllb,dch` builds without these enrichments, their columns get the defaults below.
 
 All other options: `--help`.
 

@@ -53,7 +53,7 @@ Details: the docstring of `transformation.py`, `READ_ASSEMBLE.md`, `enrichment/R
 | Regions | Static country → region table (five European regions plus outside Europe). |
 | Geolocation (Mapbox) | Batch endpoint, only orgs with a real address, cached in `data/cache/mapbox.duckdb` (with a `permanent` flag), free-tier results are stored as `mapbox_temporary` and can be re-fetched permanent later (`--refresh-temporary`). Street-only results accepted when the city (or postcode) matches. Off unless a request budget is given. Est. ~16k requests needed. |
 | Two gold files | Projects file first, then works, so project results are usable before the works chain runs. |
-| Idempotence | The artifacts are the enrichments' `_SUCCESS` files and the duckdbs; limit runs use separate paths; assemble refuses side outputs whose fingerprint does not match staging (`--allow-stale`). |
+| Idempotence | The artifacts are the enrichments' `_SUCCESS` files and the duckdbs; limit runs use separate paths; assemble refuses side outputs whose fingerprint does not match staging. |
 
 **Run (prod)**
 

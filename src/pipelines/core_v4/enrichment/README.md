@@ -73,9 +73,8 @@ rows behind), so every `_SUCCESS` records what it was computed against: `fingerp
 entity)` = `{n: row count, sum: sum of the ids, xor: xor of the ids}`, one scan of the `id` column (cheap for 50M works),
 order independent. Each enrichment computes it at the start of its run and passes it to `SideOutput.finish(stamp)`; the shards of one output
 must agree or the output never completes (`ShardStampMismatch`); the Snakemake `core_v4_success` rules stamp too. Assemble
-compares it with the current staging and fails with a clear message on a mismatch unless `--allow-stale name1,name2` is passed
-(`--allow-stale nllb` keeps cached translations of a rebuilt staging for rows whose id still exists: READ_ASSEMBLE.md
-explains the risk). An empty marker (older run) counts as stale. Not covered: same ids, changed text.
+compares it with the current staging and fails with a clear message on a mismatch. An empty marker (older run) counts as
+stale. Not covered: same ids, changed text.
 
 ## Text fields
 

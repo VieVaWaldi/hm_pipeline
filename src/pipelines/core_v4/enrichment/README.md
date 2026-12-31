@@ -10,10 +10,10 @@ from the side outputs and applies the "overwrite the original text" rule.
 
 ```
 staging ─▶ nllb ─▶ topics ─▶ theme   (topics: projects)
-                └▶ minorities
+                └▶ minorities   (projects)
                 └▶ pillars
                 └▶ dch          (projects)
-staging ─▶ language ─▶ english_works ─▶ dch, topics   (works, topics with the model built from the projects)
+staging ─▶ language ─▶ english_works ─▶ dch, topics, minorities   (works, topics with the model built from the projects)
 staging ─▶ regions
 staging ─▶ geolocation   (runs last: it spends the Mapbox budget)
 ```
@@ -32,11 +32,11 @@ when the output is complete (holding the staging fingerprint: see below). Paths 
 | nllb | project, work | id, field, text_en, src_lang (translated rows only) |
 | nllb/seen | project, work | id, field, src_lang, translated |
 | language | work | id, language (FLORES label, NULL if none), confidence: one row for every work |
-| english_works | work | id, title, description (first 5,000 characters), subjects, container: English works only, in 60 files, newest first. Shard I of the works dch and topics reads file I. |
+| english_works | work | id, title, description (first 5,000 characters), subjects, container: English works only, in 60 files, newest first. Shard I of the works dch, topics and minorities reads file I. |
 | topics | project, work | id, topic_id, score (works: English ones only) |
 | theme | project, work | id, theme (sparse) |
 | dch | project, work | id, is_dch, pred (works: English ones only) |
-| minorities | project, work | id, minority_qid VARCHAR[] (sparse) |
+| minorities | project, work | id, minority_qid VARCHAR[] (sparse, works: English ones only) |
 | pillars | project, work | id, pillars UTINYINT (sparse) |
 | geolocation | organization | id, lat, lon, geolocation_source (`mapbox` \| `mapbox_temporary`), confidence (`exact` \| `high` \| `medium` \| `street`) |
 | regions | organization | id, region |

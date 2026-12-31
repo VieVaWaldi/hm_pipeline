@@ -81,6 +81,7 @@ flowchart TD
         language[language: detect it] --> english_works[english_works: write the English texts to 60 files]
         english_works --> works_topics[topics]
         english_works --> works_dch[dch]
+        english_works --> works_minorities[minorities]
     end
 
     theme --> assemble_projects
@@ -91,12 +92,13 @@ flowchart TD
     language --> assemble_works
     works_topics --> assemble_works
     works_dch --> assemble_works
+    works_minorities --> assemble_works
     assemble_projects --> projects[(projects duckdb)]
     assemble_works --> works[(works duckdb)]
 ```
 
 * Projects are translated to English first and get all enrichments.
-* Works are not translated. They get a language, and only the English ones get topics and a dch classification.
+* Works are not translated. They get a language, and only the English ones get topics, a dch classification and minorities.
 * Projects and works don't wait for each other. Only the topics model is shared, it is built from the projects.
 * What assemble does: [READ_ASSEMBLE.md](../src/pipelines/core_v4/READ_ASSEMBLE.md).
 * Enrichments run in parallel shards and write parquet files. When all shards of one are done, it gets a `_SUCCESS` file.

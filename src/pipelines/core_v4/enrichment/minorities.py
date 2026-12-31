@@ -2,10 +2,12 @@
 Which projects and works mention a minority group:
     <enrichment_dir>/minorities/<entity>/part-<shard>-000000.parquet     (id, minority_qid), only rows with a match
 
+  projects: all, from the staging, with the NLLB translation where there is one. --shard I/N takes the ids with id % N == I.
+  works:    only the English ones, from the files of english_works.py. --shard I/N takes file I of the N files.
 Matching is cheap, so nothing resumes: a run starts over and replaces the file of its shard.
 
 Usage:
-    uv run python -m pipelines.core_v4.enrichment.minorities --entity project --shard 0/8 --workers 16
+    uv run python -m pipelines.core_v4.enrichment.minorities --entity work --shard 0/60
     uv run python -m pipelines.core_v4.enrichment.minorities --test 5000      # dry run, no writes
     uv run python -m pipelines.core_v4.enrichment.minorities --limit --review 20      # also writes a sample to check by hand
 """
@@ -24,6 +26,7 @@ from common.config.dumps import get_dumps_paths
 from common.log.logger import setup_logging
 from enrichment.minority_matching.matcher import MinorityMatcher, load_groups_from_duckdb, load_rules, normalize
 from pipelines.core_v4.enrichment.cli import add_common_args, resolve
+from pipelines.core_v4.enrichment.english_works import english_batches
 from pipelines.core_v4.enrichment.fingerprint import Stamp, staging_stamp
 from pipelines.core_v4.enrichment.side_outputs import Shard, SideOutput
 from pipelines.core_v4.enrichment.text_sources import open_staging, text_batches
@@ -83,9 +86,8 @@ def _find_hits(batches: Iterable[pa.RecordBatch], matcher: MinorityMatcher, work
 
 
 # ---- run -----------------------------------------------------------------------------------
-def run_entity(
+def run_projects(
     con,
-    entity: str,
     matcher: MinorityMatcher,
     enrichment_dir,
     *,
@@ -95,12 +97,30 @@ def run_entity(
     workers: int = 4,
     review: int = 0,
 ) -> int:
-    out = SideOutput(enrichment_dir, "minorities", entity, shard=shard)
+    """Tags this shard's projects, from the translated texts of the staging."""
+    out = SideOutput(enrichment_dir, "minorities", "project", shard=shard)
     batches = text_batches(
-        con, entity, FIELDS[entity], batch_size=BATCH_ROWS, enrichment_dir=enrichment_dir,
+        con, "project", FIELDS["project"], batch_size=BATCH_ROWS, enrichment_dir=enrichment_dir,
         allow_untranslated=allow_untranslated, shard=shard, limit=test_rows,
     )
-    return _tag(batches, staging_stamp(con, entity), matcher, out, workers=workers, review=review, dry_run=test_rows is not None)
+    return _tag(batches, staging_stamp(con, "project"), matcher, out, workers=workers, review=review, dry_run=test_rows is not None)
+
+
+def run_works(
+    matcher: MinorityMatcher,
+    enrichment_dir,
+    *,
+    shard: Shard = Shard(),
+    test_rows: Optional[int] = None,
+    workers: int = 4,
+    review: int = 0,
+) -> int:
+    """Tags one file of English works. Never opens the staging."""
+    out = SideOutput(enrichment_dir, "minorities", "work", shard=shard)
+    batches, stamp = english_batches(
+        enrichment_dir, out, FIELDS["work"], batch_size=BATCH_ROWS, test_rows=test_rows, resume=False
+    )
+    return _tag(batches, stamp, matcher, out, workers=workers, review=review, dry_run=test_rows is not None)
 
 
 def _tag(
@@ -154,12 +174,12 @@ def main() -> None:
     )
     matcher = MinorityMatcher(groups, load_rules())
     logging.info(f"{len(groups)} groups, {len(matcher.keyword_qids)} keywords")
-    with open_staging(r.db) as con:
-        for entity in r.entities:
-            run_entity(
-                con, entity, matcher, r.enrichment_dir, shard=r.shard, test_rows=r.test_rows,
-                allow_untranslated=args.allow_untranslated, workers=args.workers, review=args.review,
-            )
+    options = dict(shard=r.shard, test_rows=r.test_rows, workers=args.workers, review=args.review)
+    if "project" in r.entities:
+        with open_staging(r.db) as con:
+            run_projects(con, matcher, r.enrichment_dir, allow_untranslated=args.allow_untranslated, **options)
+    if "work" in r.entities:
+        run_works(matcher, r.enrichment_dir, **options)
 
 
 if __name__ == "__main__":

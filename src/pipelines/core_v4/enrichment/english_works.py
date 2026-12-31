@@ -2,7 +2,7 @@
 The texts of all English works in numbered files, newest works first:
     <enrichment_dir>/english_works/work/part-<file>-000000.parquet     (id, title, description, subjects, container)
 
-The dch and topics jobs read one small file each instead of all scanning the 400 GB staging. File 0 holds the newest works, so the most
+The dch, topics and minorities jobs read one small file each instead of all scanning the 400 GB staging. File 0 holds the newest works, so the most
 useful results come first. Works without a date come last. The order inside a file is random.
 
 Usage:
@@ -103,10 +103,10 @@ def run(
 
 # ---- reading -------------------------------------------------------------------------------
 def english_batches(
-    enrichment_dir, out: SideOutput, fields: Sequence[str], *, batch_size: int, test_rows: Optional[int]
+    enrichment_dir, out: SideOutput, fields: Sequence[str], *, batch_size: int, test_rows: Optional[int], resume: bool = True
 ) -> Tuple[Iterator[pa.RecordBatch], Stamp]:
     """The works of file I for shard I/N of `out`, as batches of (id, full_text), and the stamp of the staging they came from.
-    The text is the same that text_sources.text_batches builds. Works that `out` already has are skipped, except in a dry run."""
+    The text is the same that text_sources.text_batches builds. With `resume`, works that `out` already has are skipped, except in a dry run."""
     works = SideOutput(enrichment_dir, "english_works", "work")
     stamp, files = works.stamp(), works.parts()
     if stamp is None:
@@ -114,12 +114,12 @@ def english_batches(
     if out.shard.count != len(files):
         raise ValueError(f"--shard {out.shard}: there are {len(files)} files of English works, so use I/{len(files)}")
     sql = f"SELECT e.id, concat_ws(' ', {', '.join(fields)}) AS full_text FROM read_parquet('{files[out.shard.index]}') e"
-    if test_rows is None:
+    if test_rows is not None:
+        sql += f" LIMIT {int(test_rows)}"
+    elif resume:
         # Unsharded: with a shard, done_ids_sql only returns ids with id % N == I, but here a shard is a file.
         done_ids_sql = SideOutput(enrichment_dir, out.name, "work").done_ids_sql()
         sql += f" WHERE NOT EXISTS (SELECT 1 FROM ({done_ids_sql}) d WHERE d.id = e.id)"
-    else:
-        sql += f" LIMIT {int(test_rows)}"
     return _stream(sql, batch_size), stamp
 
 
@@ -134,7 +134,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_common_args(parser, text=False, entities=False)
     add_resource_args(parser, default_threads=32)
-    parser.add_argument("--files", type=int, default=60, help="number of files, one per dch or topics job")
+    parser.add_argument("--files", type=int, default=60, help="number of files, one per dch, topics or minorities job")
     args = parser.parse_args()
     setup_logging("core_v4-english_works", "run")
     res = resolve(args)

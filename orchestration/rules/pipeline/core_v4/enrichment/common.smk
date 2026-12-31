@@ -4,11 +4,11 @@
 CORE_V4_ENRICHMENTS = {
     "project": ["nllb", "topics", "theme", "minorities", "pillars", "dch"],
     "organization": ["regions", "geolocation"],
-    "work": ["language", "topics", "dch"],
+    "work": ["language", "topics", "dch", "minorities"],
 }
 
 # NLLB translates about 140 projects/s on an A100.
-# For dch and topics these are the shards of projects. Works have CORE_V4_ENGLISH_FILES.
+# For dch, topics and minorities these are the shards of projects. Works have CORE_V4_ENGLISH_FILES.
 CORE_V4_DEFAULT_SHARDS = {
     "nllb": 4,
     "language": 4,  # few, because each shard scans the whole works table
@@ -21,7 +21,7 @@ CORE_V4_DEFAULT_SHARDS = {
 # english_works writes this many files and each of these enrichments runs one job per file.
 # Fixed, because another number would rebuild the files while jobs are still reading them.
 CORE_V4_ENGLISH_FILES = 1 if CORE_V4_LIMIT else 60
-CORE_V4_ENGLISH_ENRICHMENTS = ["dch", "topics"]
+CORE_V4_ENGLISH_ENRICHMENTS = ["dch", "topics", "minorities"]
 
 
 wildcard_constraints:

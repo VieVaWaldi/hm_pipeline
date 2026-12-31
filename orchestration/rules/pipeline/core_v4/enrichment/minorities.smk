@@ -13,7 +13,7 @@ rule core_v4_minorities:
     resources:
         slurm_partition=CORE_V4_PARTITION,
         mem_mb=128000,
-        runtime=1440,
+        runtime=120,
         cpus_per_task=16,
     log:
         _core_v4_log("minorities"),
